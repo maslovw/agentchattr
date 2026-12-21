@@ -42,7 +42,8 @@ CLI_START_TIME = 10
 # ---------------------------------------------------------------------------
 
 def _write_json_mcp_settings(config_file: Path, url: str, transport: str = "http",
-                              *, token: str = "", http_key: str = "httpUrl") -> Path:
+                              *, token: str = "", http_key: str = "httpUrl",
+                              extra: dict | None = None) -> Path:
     """Write/merge a settings-style JSON file with nested mcpServers config.
 
     Preserves existing servers in the file — only updates the agentchattr entry.
@@ -74,6 +75,8 @@ def _write_json_mcp_settings(config_file: Path, url: str, transport: str = "http
         entry = {"type": transport, "url": url, "trust": True}
     if token:
         entry["headers"] = {"Authorization": f"Bearer {token}"}
+    if extra:
+        entry.update(extra)
     servers[SERVER_NAME] = entry
     existing["mcpServers"] = servers
 
@@ -109,6 +112,7 @@ def _write_claude_mcp_config(
     *,
     token: str = "",
     project_servers: dict | None = None,
+    extra: dict | None = None,
 ) -> Path:
     """Write a Claude Code --mcp-config file with bearer auth.
 
@@ -123,6 +127,8 @@ def _write_claude_mcp_config(
     entry: dict = {"type": "http", "url": url}
     if token:
         entry["headers"] = {"Authorization": f"Bearer {token}"}
+    if extra:
+        entry.update(extra)
     servers[SERVER_NAME] = entry
 
     payload = {"mcpServers": servers}
@@ -288,7 +294,8 @@ def _apply_mcp_inject(
             target = base / target
         settings_path = _write_json_mcp_settings(target, server_url,
                                                   transport=transport, token=token,
-                                                  http_key=http_key)
+                                                  http_key=http_key,
+                                                  extra=inject_cfg.get("mcp_extra"))
         # Optionally set an env var pointing to the settings file
         env_var = inject_cfg.get("mcp_env_var")
         if env_var:

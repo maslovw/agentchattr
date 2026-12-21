@@ -122,6 +122,11 @@ def load_config(root: Path | None = None) -> dict:
         with open(local_path, "rb") as f:
             local = tomllib.load(f)
 
+        # Merge [server] overrides (e.g. host, allowed_hosts for LAN mode)
+        local_server = local.get("server", {})
+        if isinstance(local_server, dict):
+            config.setdefault("server", {}).update(local_server)
+
         # Merge [agents] section — local agents are added ONLY if they don't already exist.
         # This protects the "holy trinity" (claude, codex, gemini) from being overridden.
         local_agents = local.get("agents", {})

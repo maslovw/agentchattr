@@ -136,5 +136,37 @@ class CodexLaunchTests(unittest.TestCase):
         self.assertNotIn("CLAUDECODE", env)
 
 
+class PromptBuilderTests(unittest.TestCase):
+    def make_builder(self):
+        api = MagicMock()
+        api.call.side_effect = lambda method, path, *a, **kw: (
+            {} if path == "/api/roles" else {"epoch": 1, "rules": [], "refresh_interval": 10}
+            if path == "/api/rules/active" else {}
+        )
+        return client.PromptBuilder(api, "codex-pc1")
+
+    def test_combines_multiple_channels_and_jobs_into_one_prompt(self):
+        prompt = self.make_builder().build([
+            {"channel": "general"},
+            {"channel": "dev"},
+            {"channel": "general", "job_id": 7},
+        ])
+        self.assertEqual(
+            prompt,
+            "use mcp to read #general, #dev and job_id=7 - you're mentioned in each of them, "
+            "take appropriate action and respond in each",
+        )
+
+    def test_skips_raw_terminal_commands(self):
+        builder = self.make_builder()
+        self.assertEqual(builder.build([{"channel": "dev", "prompt": "/compact", "raw": True}]), "")
+        prompt = builder.build([
+            {"channel": "dev", "prompt": "/compact", "raw": True},
+            {"channel": "dev"},
+        ])
+        self.assertIn("use mcp to read #dev", prompt)
+        self.assertNotIn("/compact", prompt)
+
+
 if __name__ == "__main__":
     unittest.main()

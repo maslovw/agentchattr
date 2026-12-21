@@ -125,19 +125,41 @@ class PromptBuilder:
         self._count = 0
 
     def build(self, triggers: list[dict]) -> str:
-        channel, job_id, custom = "general", None, ""
+        customs: list[str] = []
+        places: list[str] = []
+        read_at = 0
         for t in triggers:
-            channel = t.get("channel", channel)
-            job_id = t.get("job_id", job_id)
-            if isinstance(t.get("prompt"), str) and t["prompt"].strip():
-                custom = t["prompt"].strip()
-        if custom:
-            prompt = custom
-        elif job_id is not None:
-            prompt = (f"use mcp to read job_id={job_id} - you're mentioned in a job thread, "
-                      "take appropriate action and respond")
-        else:
-            prompt = f"use mcp to read #{channel} - you're mentioned, take appropriate action and respond"
+            if t.get("raw") is True:
+                continue  # terminal-only //command; LAN clients don't inject into a terminal
+            custom = t.get("prompt")
+            if isinstance(custom, str) and custom.strip():
+                text = custom.strip()
+                if text not in customs:
+                    customs.append(text)
+                continue
+            job_id = t.get("job_id")
+            place = f"job_id={job_id}" if job_id is not None else f"#{t.get('channel') or 'general'}"
+            if not places:
+                read_at = len(customs)
+            if place not in places:
+                places.append(place)
+
+        parts = list(customs)
+        if len(places) > 1:
+            read = (f"{', '.join(places[:-1])} and {places[-1]} - you're mentioned in each of them, "
+                    "take appropriate action and respond in each")
+            parts.insert(read_at, f"use mcp to read {read}")
+        elif places and places[0].startswith("job_id="):
+            parts.insert(read_at,
+                         f"use mcp to read {places[0]} - you're mentioned in a job thread, "
+                         "take appropriate action and respond")
+        elif places:
+            parts.insert(read_at,
+                         f"use mcp to read {places[0]} - you're mentioned, take appropriate action and respond")
+
+        if not parts:
+            return ""
+        prompt = "\n\n".join(parts)
 
         try:
             role = (self.api.call("GET", "/api/roles", timeout=5) or {}).get(self.name, "")
@@ -248,6 +270,8 @@ def run_wake_bridge():
 
         def deliver(triggers):
             prompt = builder.build(triggers)
+            if not prompt:
+                return
             last = triggers[-1]
             meta = {"room": str(last.get("channel", "general")), "sender": str(last.get("sender", ""))}
             if last.get("job_id") is not None:
@@ -655,9 +679,13 @@ def run_codex(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
         threading.Thread(target=link.watch, args=(lambda: tui.poll() is None, stop), daemon=True).start()
 
         builder = PromptBuilder(api, me["name"])
-        threading.Thread(target=poll_triggers,
-                         args=(api, lambda batch: link.deliver(builder.build(batch)), stop),
-                         daemon=True).start()
+
+        def deliver(batch):
+            prompt = builder.build(batch)
+            if prompt:
+                link.deliver(prompt)
+
+        threading.Thread(target=poll_triggers, args=(api, deliver, stop), daemon=True).start()
         return tui.wait()
     finally:
         stop.set()

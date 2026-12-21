@@ -213,7 +213,7 @@ def _resolve_authenticated_agent(request: Request) -> dict | None:
 
 def human_for_token(token: str) -> str | None:
     """Name of the human client that owns `token` (tokens.py), or None."""
-    rec = tokens.resolve(token) if tokens and token else None
+    rec = tokens.resolve(token) if tokens and isinstance(token, str) and token else None
     return rec["name"] if rec and rec["kind"] == "human" else None
 
 
@@ -938,6 +938,11 @@ async def _handle_new_message(msg: dict):
     direct = router.direct_command(text) if msg_type == "chat" and sender not in known_agents else None
     raw = bool(direct and len(targets) == 1 and raw_targets == [direct[0]])
     if raw:
+        if registry and registry.is_fixed(targets[0]):
+            store.add("system",
+                      f"@{targets[0]} is a remote LAN agent — //commands only work on local wrapped terminals.",
+                      msg_type="system", channel=channel)
+            return
         custom_prompt = direct[1]
 
     # An agent gets this note back from chat_send instead.
@@ -1994,7 +1999,8 @@ async def resolve_decision(msg_id: int, request: Request):
     if error:
         return JSONResponse({"error": error[0]}, status_code=error[1])
     # Post the chosen answer as a regular chat message tagged @sender
-    username = room_settings.get("username", "user")
+    req_token = request.headers.get("x-session-token") or request.query_params.get("token") or ""
+    username = human_for_token(req_token) or room_settings.get("username", "user")
     reply_text = f"@{sender} {chosen}" if sender else chosen
     try:
         store.add(username, reply_text, reply_to=msg_id, channel=channel,

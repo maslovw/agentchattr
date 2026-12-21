@@ -182,7 +182,7 @@ class ServerTests(unittest.TestCase):
         self.registry.token_resolver = app._resolve_fixed_token
         app._sync_tokens(force=True)
         app._install_security_middleware("local-session", config)
-        self.client = stack.enter_context(TestClient(api))
+        self.client = stack.enter_context(TestClient(api, base_url="http://192.168.1.10:8300"))
 
     def bearer(self, token):
         return {"Authorization": f"Bearer {token}"}
@@ -192,7 +192,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/agent/me", headers=self.bearer(self.human)).status_code, 401)
         me = self.client.get("/api/agent/me", headers=self.bearer(self.codex)).json()
         self.assertEqual((me["name"], me["kind"]), ("codex-pc1", "codex"))
-        self.assertEqual(me["mcp_url"], "http://testserver:8200/mcp")
+        self.assertEqual(me["mcp_url"], "http://192.168.1.10:8200/mcp")
 
     def test_human_tokens_unlock_the_browser_api_and_unknown_tokens_do_not(self):
         self.assertEqual(self.client.get("/api/status", headers={"X-Session-Token": self.human}).status_code, 200)
@@ -201,10 +201,19 @@ class ServerTests(unittest.TestCase):
 
     def test_same_host_origin_is_allowed_and_foreign_origins_are_not(self):
         ok = self.client.get("/api/status", headers={"X-Session-Token": self.human,
-                                                     "Origin": "http://testserver"})
+                                                     "Origin": "http://192.168.1.10:8300"})
         bad = self.client.get("/api/status", headers={"X-Session-Token": self.human,
                                                       "Origin": "http://evil.example"})
-        self.assertEqual((ok.status_code, bad.status_code), (200, 403))
+        bad_host = self.client.get("/api/agent/me", headers={**self.bearer(self.codex),
+                                                             "Host": "evil.example:8300"})
+        self.assertEqual((ok.status_code, bad.status_code, bad_host.status_code), (200, 403, 403))
+
+    def test_direct_terminal_commands_are_refused_for_remote_lan_agents(self):
+        asyncio.run(app._handle_new_message({"sender": "maslov", "text": "@codex-pc1 //compact",
+                                             "channel": "dev", "type": "chat"}))
+        self.assertEqual(self.box.take("codex-pc1", 0, self.box.boot), [])
+        notices = [m["text"] for m in self.store.get_recent(10, channel="dev") if m["sender"] == "system"]
+        self.assertTrue(any("remote LAN agent" in n for n in notices))
 
     def test_mention_wakes_the_member_and_long_poll_delivers_it(self):
         asyncio.run(app._handle_new_message({"sender": "maslov", "text": "@codex-pc1 run the tests",

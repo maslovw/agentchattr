@@ -217,16 +217,20 @@ def main():
 
 
 _LOGIN_HTML = """<!doctype html>
-<html><head><meta charset="utf-8"><title>agentchattr - sign in</title>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f0f17">
+<title>agentchattr - sign in</title>
 <style>
 body {{ background:#0f0f17; color:#e6e6eb; font-family:system-ui,sans-serif;
-       display:flex; align-items:center; justify-content:center; height:100vh; margin:0; }}
-form {{ background:#181824; padding:28px; border-radius:10px; width:340px; }}
-h1 {{ font-size:18px; margin:0 0 6px; }} p {{ color:#9aa0a6; font-size:13px; margin:0 0 16px; }}
-input {{ width:100%; box-sizing:border-box; padding:9px; border-radius:6px; border:1px solid #333;
-        background:#0f0f17; color:inherit; font-family:monospace; }}
-button {{ margin-top:12px; width:100%; padding:9px; border:0; border-radius:6px;
-         background:#7c6af2; color:#fff; font-weight:600; cursor:pointer; }}
+       display:flex; align-items:center; justify-content:center;
+       min-height:100vh; min-height:100dvh; margin:0; padding:16px; box-sizing:border-box; }}
+form {{ background:#181824; padding:24px; border-radius:12px; width:100%; max-width:340px; box-sizing:border-box; }}
+h1 {{ font-size:18px; margin:0 0 6px; }} p {{ color:#9aa0a6; font-size:13px; margin:0 0 16px; line-height:1.45; }}
+input {{ width:100%; box-sizing:border-box; padding:11px; border-radius:8px; border:1px solid #333;
+        background:#0f0f17; color:inherit; font-family:monospace; font-size:16px; }}
+button {{ margin-top:12px; width:100%; padding:11px; border:0; border-radius:8px;
+         background:#7c6af2; color:#fff; font-size:15px; font-weight:600; cursor:pointer; }}
 .err {{ color:#ff6b6b; }}
 </style></head>
 <body><form method="post" action="/login">

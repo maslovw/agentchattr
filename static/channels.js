@@ -36,6 +36,41 @@ function _getTopVisibleMsgId() {
 // Render
 // ---------------------------------------------------------------------------
 
+function _syncMobileChannelBtn() {
+    const label = document.getElementById('mobile-channel-name');
+    if (label) label.textContent = '#' + (window.activeChannel || 'general');
+    const dot = document.getElementById('mobile-channel-unread');
+    if (dot) {
+        let total = 0;
+        for (const [ch, n] of Object.entries(window.channelUnread || {})) {
+            if (ch !== window.activeChannel && n > 0) total += n;
+        }
+        dot.textContent = total > 99 ? '99+' : String(total);
+        dot.classList.toggle('hidden', total === 0);
+    }
+}
+
+function openMobileChannelDrawer() {
+    if (window.innerWidth > 768) return;
+    window.closeMobileOverlays?.('drawer');
+    renderChannelSidebar();
+    document.body.classList.add('mobile-drawer-open');
+    document.getElementById('mobile-drawer-backdrop')?.classList.remove('hidden');
+}
+
+function closeMobileChannelDrawer() {
+    document.body.classList.remove('mobile-drawer-open');
+    document.getElementById('mobile-drawer-backdrop')?.classList.add('hidden');
+}
+
+function toggleMobileChannelDrawer() {
+    if (document.body.classList.contains('mobile-drawer-open')) {
+        closeMobileChannelDrawer();
+    } else {
+        openMobileChannelDrawer();
+    }
+}
+
 function renderChannelTabs() {
     const container = document.getElementById('channel-tabs');
     if (!container) return;
@@ -108,6 +143,7 @@ function renderChannelTabs() {
 
     container.scrollLeft = scrollLeft;
     renderChannelSidebar();
+    _syncMobileChannelBtn();
 }
 
 // ---------------------------------------------------------------------------
@@ -420,6 +456,7 @@ function _sidebarConfirmDelete(name, row, label) {
 // ---------------------------------------------------------------------------
 
 function switchChannel(name) {
+    closeMobileChannelDrawer();
     if (name === window.activeChannel) return;
     const prevChannel = window.activeChannel;
     // Save top-visible message ID for current channel
@@ -466,8 +503,8 @@ function filterMessagesByChannel() {
 
 function showChannelCreateDialog() {
     // Route the inline create into the sidebar list when sidebar mode is on,
-    // otherwise into the top-bar tabs — keeps the input visible either way.
-    const inSidebar = document.body.classList.contains('channels-in-sidebar');
+    // or on mobile where channels always live in the drawer.
+    const inSidebar = document.body.classList.contains('channels-in-sidebar') || window.innerWidth <= 768;
     const tabs = inSidebar
         ? document.getElementById('channel-sidebar-list')
         : document.getElementById('channel-tabs');
@@ -790,6 +827,10 @@ function _syncClearChatWidth() {
     const clearBtn = document.getElementById('clear-chat-btn');
     const sendGroup = document.querySelector('#input-row .send-group');
     if (!clearBtn || !sendGroup) return;
+    if (window.innerWidth <= 768) {
+        clearBtn.style.width = '';
+        return;
+    }
     const w = sendGroup.offsetWidth;
     if (w > 0) clearBtn.style.width = w + 'px';
 }
@@ -797,14 +838,24 @@ function _syncClearChatWidth() {
 function _channelsInit() {
     setupChannelSidebarGrip();
     _restoreSidebarState();
+    _syncMobileChannelBtn();
 
     const setting = document.getElementById('setting-channel-sidebar');
     if (setting) {
         setting.addEventListener('change', () => setChannelSidebarMode(setting.value));
     }
 
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && document.body.classList.contains('mobile-drawer-open')) {
+            closeMobileChannelDrawer();
+        }
+    });
+
     requestAnimationFrame(_syncClearChatWidth);
-    window.addEventListener('resize', _syncClearChatWidth);
+    window.addEventListener('resize', () => {
+        _syncClearChatWidth();
+        if (window.innerWidth > 768) closeMobileChannelDrawer();
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -819,4 +870,6 @@ window.deleteChannel = deleteChannel;
 window.showChannelRenameDialog = showChannelRenameDialog;
 window.renderChannelSidebar = renderChannelSidebar;
 window.setChannelSidebarMode = setChannelSidebarMode;
+window.toggleMobileChannelDrawer = toggleMobileChannelDrawer;
+window.closeMobileChannelDrawer = closeMobileChannelDrawer;
 window.Channels = { init: _channelsInit };

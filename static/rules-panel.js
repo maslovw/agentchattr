@@ -89,6 +89,8 @@ function handleRuleEvent(action, rule) {
 function toggleRulesPanel() {
     window._preserveScroll(() => {
         const panel = document.getElementById('rules-panel');
+        const opening = panel.classList.contains('hidden');
+        if (opening) window.closeMobileOverlays?.('rules');
         panel.classList.toggle('hidden');
         document.getElementById('rules-toggle').classList.toggle('active', !panel.classList.contains('hidden'));
         if (!panel.classList.contains('hidden')) {

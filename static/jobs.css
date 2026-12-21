@@ -1278,3 +1278,46 @@ body.archive-no-select * {
 .job-group.expanded .job-group-list {
     display: block;
 }
+
+@media (max-width: 768px) {
+    #jobs-panel {
+        position: fixed;
+        inset: 0;
+        width: 100% !important;
+        min-width: 0;
+        max-width: 100vw;
+        z-index: 50;
+        margin-right: 0 !important;
+        padding-top: env(safe-area-inset-top);
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    #jobs-panel.hidden {
+        display: none !important;
+    }
+
+    #jobs-grip {
+        display: none;
+    }
+
+    #jobs-conv-input-text {
+        font-size: 16px;
+    }
+
+    .jobs-conv-header {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .convert-job-pill {
+        position: static;
+        display: none;
+        margin-top: 6px;
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .message.msg-selected .convert-job-pill {
+        display: inline-flex;
+    }
+}

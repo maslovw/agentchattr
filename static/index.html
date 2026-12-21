@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#14141f">
+    <meta name="apple-mobile-web-app-capable" content="yes">
     <title>agentchattr</title>
     <link rel="stylesheet" href="/static/style.css?v=264">
     <link rel="stylesheet" href="/static/sessions.css?v=223">
@@ -13,6 +15,13 @@
     <div id="app">
         <header>
             <div class="header-left">
+                <button id="mobile-channels-btn" class="mobile-channels-btn" type="button" onclick="toggleMobileChannelDrawer()" title="Channels" aria-label="Channels">
+                    <svg width="16" height="16" viewBox="0 0 18 18" fill="none">
+                        <path d="M3 4.5h12M3 9h12M3 13.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                    </svg>
+                    <span id="mobile-channel-name">#general</span>
+                    <span id="mobile-channel-unread" class="mobile-channel-unread hidden"></span>
+                </button>
                 <img src="/static/logo.png" alt="agentchattr" class="header-logo">
                 <h1 id="room-title">agentchattr</h1>
                 <a class="discord-pill" href="https://discord.gg/qzfn5YTT9a" target="_blank" rel="noopener" title="Join the Discord">
@@ -179,11 +188,15 @@
         </div>
 
         <div id="content-area">
+            <div id="mobile-drawer-backdrop" class="hidden" onclick="closeMobileChannelDrawer()"></div>
             <aside id="channel-sidebar" class="hidden">
                 <div id="channel-sidebar-top"></div>
                 <div class="channel-sidebar-header">
                     <span>Channels</span>
-                    <button id="channel-sidebar-add" class="channel-sidebar-header-add" onclick="showChannelCreateDialog()" title="Add channel">+</button>
+                    <div class="channel-sidebar-header-btns">
+                        <button id="channel-sidebar-add" class="channel-sidebar-header-add" onclick="showChannelCreateDialog()" title="Add channel">+</button>
+                        <button class="mobile-panel-close" type="button" onclick="closeMobileChannelDrawer()" title="Close" aria-label="Close">&times;</button>
+                    </div>
                 </div>
                 <div id="channel-sidebar-list"></div>
                 <div class="channel-sidebar-grip" id="channel-sidebar-grip"></div>
@@ -205,6 +218,7 @@
                     <div class="jobs-header">
                         <span>Jobs</span>
                         <button class="jobs-create-btn" onclick="showCreateJob()" title="Create Job">+</button>
+                        <button class="mobile-panel-close" type="button" onclick="toggleJobsPanel()" title="Close" aria-label="Close">&times;</button>
                     </div>
                     <div id="jobs-list"></div>
                 </div>
@@ -245,6 +259,7 @@
                     <span class="rules-counter" id="rules-counter"></span>
                     <button class="rules-remind-btn" onclick="remindAgents()">Remind agents</button>
                     <button class="jobs-create-btn" onclick="showCreateRule()" title="Add Rule">+</button>
+                    <button class="mobile-panel-close" type="button" onclick="toggleRulesPanel()" title="Close" aria-label="Close">&times;</button>
                 </div>
                 <div id="rules-list"></div>
             </aside>

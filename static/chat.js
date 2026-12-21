@@ -1968,7 +1968,7 @@ function showPillPopover(pillEl, opts) {
 
     if (pillEl) {
         const rect = pillEl.getBoundingClientRect();
-        const popoverWidth = 280;
+        const popoverWidth = Math.min(280, window.innerWidth - 16);
         let left;
         // If pill is in the right half of the screen, align popover's right edge to pill's right edge
         if (rect.right + popoverWidth - rect.width > window.innerWidth - 12) {
@@ -1977,8 +1977,8 @@ function showPillPopover(pillEl, opts) {
             left = rect.left;
         }
         // Final clamp to keep on screen
-        left = Math.max(12, Math.min(left, window.innerWidth - popoverWidth - 12));
-        popover.style.top = `${rect.bottom + 8}px`;
+        left = Math.max(8, Math.min(left, window.innerWidth - popoverWidth - 8));
+        popover.style.top = `${Math.min(rect.bottom + 8, window.innerHeight - 120)}px`;
         popover.style.left = `${left}px`;
     } else {
         popover.style.top = '50%';
@@ -1987,7 +1987,7 @@ function showPillPopover(pillEl, opts) {
     }
 
     setTimeout(() => document.addEventListener('click', outsideClickHandler, true), 0);
-    inputEl.focus();
+    if (window.innerWidth > 768) inputEl.focus();
 }
 
 // --- Bubble role picker ---
@@ -2270,11 +2270,47 @@ function applySettings(data) {
     }
 }
 
+function closeMobileOverlays(except) {
+    if (window.innerWidth > 768) return;
+    if (except !== 'drawer') window.closeMobileChannelDrawer?.();
+    if (except !== 'jobs') {
+        const p = document.getElementById('jobs-panel');
+        if (p && !p.classList.contains('hidden')) {
+            p.classList.add('hidden');
+            document.getElementById('jobs-toggle')?.classList.remove('active');
+        }
+    }
+    if (except !== 'rules') {
+        const p = document.getElementById('rules-panel');
+        if (p && !p.classList.contains('hidden')) {
+            p.classList.add('hidden');
+            document.getElementById('rules-toggle')?.classList.remove('active');
+        }
+    }
+    if (except !== 'pins') {
+        const p = document.getElementById('pins-panel');
+        if (p && !p.classList.contains('hidden')) {
+            p.classList.add('hidden');
+            document.getElementById('pins-toggle')?.classList.remove('active');
+        }
+    }
+    if (except !== 'settings') {
+        const p = document.getElementById('settings-bar');
+        if (p && !p.classList.contains('hidden')) {
+            p.classList.add('hidden');
+            document.getElementById('settings-toggle')?.classList.remove('active');
+        }
+    }
+}
+window.closeMobileOverlays = closeMobileOverlays;
+
 function toggleSettings() {
     const bar = document.getElementById('settings-bar');
+    const opening = bar.classList.contains('hidden');
+    if (opening) closeMobileOverlays('settings');
     bar.classList.toggle('hidden');
     document.getElementById('settings-toggle').classList.toggle('active', !bar.classList.contains('hidden'));
-    if (!bar.classList.contains('hidden')) {
+    if (!bar.classList.contains('hidden') && window.innerWidth > 768) {
         document.getElementById('setting-username').focus();
     }
 }
@@ -3378,6 +3414,8 @@ function handleDeleteBroadcast(ids) {
 function togglePinsPanel() {
     _preserveScroll(() => {
         const panel = document.getElementById('pins-panel');
+        const opening = panel.classList.contains('hidden');
+        if (opening) closeMobileOverlays('pins');
         panel.classList.toggle('hidden');
         document.getElementById('pins-toggle').classList.toggle('active', !panel.classList.contains('hidden'));
         if (!panel.classList.contains('hidden')) {
@@ -3509,9 +3547,10 @@ function toggleRoomMembersPopover(anchor) {
     updateHint();
 
     const r = anchor.getBoundingClientRect();
-    pop.style.left = `${Math.max(8, r.left)}px`;
     pop.style.bottom = `${window.innerHeight - r.top + 6}px`;
     document.body.appendChild(pop);
+    const popW = pop.offsetWidth || 240;
+    pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - popW - 8))}px`;
     const onDocClick = (e) => {
         if (pop.contains(e.target)) return;
         pop.remove();
@@ -4962,13 +5001,28 @@ function _helpKeyHandler(e) {
 window.toggleHelp = toggleHelp;
 window.closeHelp = closeHelp;
 
-// Auto-show on first visit
+// Auto-show on first visit (desktop only — avoid blocking mobile screens)
 function initHelpTour() {
-    if (!localStorage.getItem('help_seen')) {
+    if (!localStorage.getItem('help_seen') && window.innerWidth > 768) {
         setTimeout(openHelp, 2500);
     }
 }
 
+// Tap a message on mobile/touch to reveal Reply / Pin / Del / Copy actions
+function setupMobileMessageTap() {
+    const messages = document.getElementById('messages');
+    if (!messages) return;
+    messages.addEventListener('click', (e) => {
+        if (window.innerWidth > 768 || deleteMode) return;
+        if (e.target.closest('a, button, input, select, textarea, .role-pill, .decision-btn, .code-copy-btn')) return;
+        const msg = e.target.closest('.message');
+        if (!msg) return;
+        const wasSelected = msg.classList.contains('msg-selected');
+        messages.querySelectorAll('.message.msg-selected').forEach(el => el.classList.remove('msg-selected'));
+        if (!wasSelected) msg.classList.add('msg-selected');
+    });
+}
+
 // --- Start ---
 
-document.addEventListener('DOMContentLoaded', function() { init(); initHelpTour(); });
+document.addEventListener('DOMContentLoaded', function() { init(); setupMobileMessageTap(); initHelpTour(); });

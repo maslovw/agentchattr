@@ -363,6 +363,8 @@ function clearJobReplyTarget(event) {
 function toggleJobsPanel() {
     window._preserveScroll(() => {
         const panel = document.getElementById('jobs-panel');
+        const opening = panel.classList.contains('hidden');
+        if (opening) window.closeMobileOverlays?.('jobs');
         panel.classList.toggle('hidden');
         document.getElementById('jobs-toggle').classList.toggle('active', !panel.classList.contains('hidden'));
         if (!panel.classList.contains('hidden')) {

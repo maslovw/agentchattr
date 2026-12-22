@@ -2,6 +2,15 @@
 
 import re
 
+_FENCED_CODE_RE = re.compile(r"```.*?```", re.DOTALL)
+_INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
+
+
+def _strip_code_spans(text: str) -> str:
+    """Remove fenced code blocks and inline backtick spans so example mentions don't wake agents."""
+    text = _FENCED_CODE_RE.sub(" ", text)
+    return _INLINE_CODE_RE.sub(" ", text)
+
 
 class Router:
     def __init__(self, agent_names: list[str], default_mention: str = "both",
@@ -33,7 +42,8 @@ class Router:
 
     def parse_mentions(self, text: str) -> list[str]:
         mentions = set()
-        for match in self._mention_re.finditer(text):
+        cleaned = _strip_code_spans(text or "")
+        for match in self._mention_re.finditer(cleaned):
             name = match.group(1).lower()
             if name in ("both", "all"):
                 # Only tag online agents when using @all

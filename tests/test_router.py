@@ -38,6 +38,21 @@ class RouterMentionTests(unittest.TestCase):
         self.assertEqual(router.parse_mentions("@telegram-bot check"), [])
         self.assertEqual(router.get_targets("ben", "@telegram-bot check"), [])
 
+    def test_mentions_inside_inline_backticks_do_not_route(self):
+        router = Router(["claude", "codex"], default_mention="none")
+
+        self.assertEqual(router.parse_mentions("Run `@claude //mcp` to reconnect"), [])
+        self.assertEqual(
+            router.parse_mentions("@codex see `@claude //mcp` for example"),
+            ["codex"],
+        )
+
+    def test_mentions_inside_fenced_code_blocks_do_not_route(self):
+        router = Router(["claude", "codex"], default_mention="none")
+        msg = "Example:\n```\n@claude //compact\n@codex test\n```\nDone."
+
+        self.assertEqual(router.parse_mentions(msg), [])
+
 
 if __name__ == "__main__":
     unittest.main()

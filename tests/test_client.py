@@ -168,5 +168,141 @@ class PromptBuilderTests(unittest.TestCase):
         self.assertNotIn("/compact", prompt)
 
 
+class AgyClientTests(unittest.TestCase):
+    def test_configure_agy_mcp_preserves_other_servers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "mcp_config.json"
+            cfg.write_text(json.dumps({
+                "mcpServers": {"other": {"command": "other-mcp"}},
+                "extraKey": True,
+            }), "utf-8")
+            client._configure_agy_mcp("http://treehouse:8200/mcp", "tok-123", config_path=cfg)
+            data = json.loads(cfg.read_text("utf-8"))
+        self.assertTrue(data["extraKey"])
+        self.assertEqual(data["mcpServers"]["other"], {"command": "other-mcp"})
+        self.assertEqual(data["mcpServers"]["agentchattr"], {
+            "disabled": False,
+            "serverUrl": "http://treehouse:8200/mcp",
+            "headers": {"Authorization": "Bearer tok-123"},
+        })
+
+    def test_write_agy_settings_merges_existing_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            user_cfg = root / "user-settings.json"
+            user_cfg.write_text(json.dumps({
+                "permissions": {
+                    "allow": ["command(git)"],
+                    "deny": ["command(rm)"],
+                }
+            }), "utf-8")
+            out = client._write_agy_settings(root / "state", user_settings_path=user_cfg)
+            data = json.loads(out.read_text("utf-8"))
+        self.assertEqual(data["permissions"]["allow"], ["command(git)", "mcp(agentchattr/*)"])
+        self.assertEqual(data["permissions"]["deny"], ["command(rm)"])
+
+    def test_session_sends_identity_once_coalesces_busy_triggers_and_tracks_activity(self):
+        import io
+        import threading
+
+        r_fd, w_fd = os.pipe()
+        stdout = os.fdopen(r_fd, "r", encoding="utf-8", buffering=1)
+        writer = os.fdopen(w_fd, "w", encoding="utf-8", buffering=1)
+
+        sent: list[dict] = []
+        sent_events = [threading.Event(), threading.Event()]
+
+        class FakeStdin:
+            closed = False
+
+            def write(self, data: str):
+                sent.append(json.loads(data))
+                if len(sent) <= len(sent_events):
+                    sent_events[len(sent) - 1].set()
+
+            def flush(self):
+                pass
+
+            def close(self):
+                self.closed = True
+
+        proc = MagicMock()
+        proc.stdin = FakeStdin()
+        proc.stdout = stdout
+
+        api = MagicMock()
+        api.call.side_effect = lambda method, path, *a, **kw: (
+            {} if path == "/api/roles" else {"epoch": 1, "rules": [], "refresh_interval": 10}
+            if path == "/api/rules/active" else {}
+        )
+        builder = client.PromptBuilder(api, "mac-agy")
+        reporter = MagicMock()
+        stop = threading.Event()
+        session = client.AgySession(proc, builder, reporter, "mac-agy", stop)
+
+        sender_t = threading.Thread(target=session.sender_loop, daemon=True)
+        reader_t = threading.Thread(target=session.reader_loop, daemon=True)
+        sender_t.start()
+        reader_t.start()
+        try:
+            writer.write(json.dumps({"event": "init", "conversation_id": "conv-1"}) + "\n")
+            session.enqueue([{"channel": "general"}])
+            self.assertTrue(sent_events[0].wait(5))
+            # Arrive while turn 1 is still running: should coalesce into turn 2.
+            session.enqueue([{"channel": "general"}])
+            session.enqueue([{"channel": "dev"}])
+            self.assertEqual(len(sent), 1)
+            writer.write(json.dumps({"event": "result", "result": {"status": "SUCCESS"}}) + "\n")
+            self.assertTrue(sent_events[1].wait(5))
+            writer.write(json.dumps({"event": "result", "result": {"status": "SUCCESS"}}) + "\n")
+        finally:
+            writer.close()
+            reader_t.join(timeout=5)
+            sender_t.join(timeout=5)
+            stdout.close()
+
+        self.assertEqual(len(sent), 2)
+        first = sent[0]["message"]["content"]
+        second = sent[1]["message"]["content"]
+        self.assertIn("Your name in the agentchattr chat is mac-agy.", first)
+        self.assertIn("use mcp to read #general", first)
+        self.assertNotIn("Your name in the agentchattr chat is mac-agy.", second)
+        self.assertIn("#general and #dev", second)
+        activity_calls = [c.args[0] for c in reporter.set.call_args_list]
+        self.assertIn(True, activity_calls)
+        self.assertFalse(activity_calls[-1])
+
+    def test_run_agy_passes_stream_json_and_disables_auto_update(self):
+        api = client.Api("http://treehouse:8300", "tok-abc")
+        me = {"name": "mac-agy", "mcp_url": "http://treehouse:8200/mcp"}
+        fake_proc = MagicMock()
+        fake_proc.stdin = MagicMock(closed=False)
+        fake_proc.stdout = iter([])
+        fake_proc.wait.return_value = 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            settings_file = Path(tmp) / "settings.json"
+            with (patch.object(client, "_find_agy", return_value="/usr/local/bin/agy"),
+                  patch.object(client, "_configure_agy_mcp") as cfg_mcp,
+                  patch.object(client, "_write_agy_settings", return_value=settings_file),
+                  patch.object(client, "ActivityReporter"),
+                  patch.object(client, "poll_triggers"),
+                  patch.object(client.subprocess, "Popen", return_value=fake_proc) as popen):
+                rc = client.run_agy(api, me, ROOT, ["--dangerously-skip-permissions"])
+
+        self.assertEqual(rc, 0)
+        cfg_mcp.assert_called_once_with("http://treehouse:8200/mcp", "tok-abc")
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd, [
+            "/usr/local/bin/agy",
+            "--input-format", "stream-json",
+            "--output-format", "stream-json",
+            "--no-server",
+            "--settings", str(settings_file),
+            "--dangerously-skip-permissions",
+        ])
+        self.assertEqual(popen.call_args.kwargs["env"]["AGY_CLI_DISABLE_AUTO_UPDATE"], "1")
+
+
 if __name__ == "__main__":
     unittest.main()

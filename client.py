@@ -1,4 +1,4 @@
-"""Join Claude Code or Codex on this machine to an agentchattr server on the LAN.
+"""Join Claude Code, Codex, or Antigravity (agy) on this machine to an agentchattr server on the LAN.
 
 No tmux and no typing into the terminal:
   - Claude Code: a local channel server (MCP over stdio, started by Claude) gets
@@ -6,9 +6,12 @@ No tmux and no typing into the terminal:
     channel event, which wakes the session when it is idle.
   - Codex: the TUI runs on a client-owned local app server. Each @mention is
     delivered with `codex queue --thread <id> --resume`, which starts a turn.
+  - Antigravity (`agy`): runs a persistent `--input-format stream-json
+    --output-format stream-json` session. Each @mention is sent as a JSON user
+    turn on stdin and busy/idle is tracked from stream events.
 
-The token decides who you are and whether Claude or Codex is started. Create it
-on the server with `python tokens.py add <name> --kind claude|codex`.
+The token decides who you are and which CLI is started. Create it
+on the server with `python tokens.py add <name> --kind claude|codex|agy`.
 
 Usage:
     python client.py <profile>                  # [profiles.<profile>] in client.local.toml
@@ -693,6 +696,271 @@ def run_codex(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Antigravity (agy): persistent stream-json session
+# ---------------------------------------------------------------------------
+
+_AGY_INSTRUCTIONS = (
+    "You are connected to agentchattr, a shared chat room with humans and other agents. "
+    "When a wake-up arrives, read the room with chat_read and always answer in chat with "
+    "chat_send — people are reading the chat, not this terminal."
+)
+
+
+def _find_agy() -> str | None:
+    exe = shutil.which("agy")
+    if exe:
+        return exe
+    home = Path.home()
+    for candidate in (
+        home / ".local" / "bin" / "agy",
+        Path("/opt/homebrew/bin/agy"),
+        Path("/usr/local/bin/agy"),
+        home / ".agy" / "bin" / "agy",
+    ):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def _configure_agy_mcp(mcp_url: str, token: str, config_path: Path | None = None) -> Path:
+    """Merge the authenticated agentchattr MCP server into agy's mcp_config.json."""
+    path = config_path or (Path.home() / ".gemini" / "config" / "mcp_config.json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing: dict = {}
+    if path.exists():
+        try:
+            loaded = json.loads(path.read_text("utf-8"))
+            if isinstance(loaded, dict):
+                existing = loaded
+        except (OSError, ValueError):
+            pass
+    servers = existing.get("mcpServers")
+    if not isinstance(servers, dict):
+        servers = {}
+    servers["agentchattr"] = {
+        "disabled": False,
+        "serverUrl": mcp_url,
+        "headers": {"Authorization": f"Bearer {token}"},
+    }
+    existing["mcpServers"] = servers
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(existing, indent=2) + "\n", "utf-8")
+    tmp.replace(path)
+    return path
+
+
+def _write_agy_settings(state_dir: Path, user_settings_path: Path | None = None) -> Path:
+    """Write a session-only agy --settings file that pre-approves mcp(agentchattr/*)."""
+    src = user_settings_path or (Path.home() / ".gemini" / "antigravity-cli" / "settings.json")
+    permissions: dict = {}
+    if src.exists():
+        try:
+            loaded = json.loads(src.read_text("utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("permissions"), dict):
+                permissions = dict(loaded["permissions"])
+        except (OSError, ValueError):
+            pass
+    allow = list(permissions.get("allow")) if isinstance(permissions.get("allow"), list) else []
+    rule = "mcp(agentchattr/*)"
+    if rule not in allow:
+        allow.append(rule)
+    permissions["allow"] = allow
+    state_dir.mkdir(parents=True, exist_ok=True)
+    out = state_dir / "settings.json"
+    out.write_text(json.dumps({"permissions": permissions}, indent=2) + "\n", "utf-8")
+    return out
+
+
+class AgySession:
+    """Drives a persistent `agy --input-format stream-json --output-format stream-json` process."""
+
+    def __init__(self, proc: subprocess.Popen, builder: PromptBuilder,
+                 reporter: ActivityReporter, name: str, stop: threading.Event):
+        self.proc = proc
+        self.builder = builder
+        self.reporter = reporter
+        self.name = name
+        self.stop = stop
+        self._cond = threading.Condition()
+        self._pending: list[dict] = []
+        self._busy = False
+        self._sent_identity = False
+
+    def enqueue(self, triggers: list[dict]):
+        with self._cond:
+            self._pending.extend(triggers)
+            self._cond.notify_all()
+
+    def wake_sender(self):
+        with self._cond:
+            self._cond.notify_all()
+
+    def _close_stdin(self):
+        try:
+            if self.proc.stdin and not self.proc.stdin.closed:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+
+    def sender_loop(self):
+        while not self.stop.is_set():
+            with self._cond:
+                while not self.stop.is_set() and (self._busy or not self._pending):
+                    self._cond.wait(timeout=1.0)
+                if self.stop.is_set():
+                    break
+                batch = list(self._pending)
+                self._pending.clear()
+                self._busy = True
+
+            prompt = self.builder.build(batch)
+            if not prompt:
+                with self._cond:
+                    self._busy = False
+                    self._cond.notify_all()
+                continue
+
+            if not self._sent_identity:
+                prompt = f"{_identity(self.name)}\n{_AGY_INSTRUCTIONS}\n\n{prompt}"
+                self._sent_identity = True
+
+            self.reporter.set(True)
+            payload = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
+            try:
+                self.proc.stdin.write(payload)
+                self.proc.stdin.flush()
+            except OSError as exc:
+                log(f"lost connection to agy stdin ({exc})")
+                self.reporter.set(False)
+                self.stop.set()
+                break
+        self._close_stdin()
+
+    def reader_loop(self):
+        streamed_text = False
+        try:
+            for raw_line in self.proc.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    log(line)
+                    continue
+                event = msg.get("event")
+                if event == "init":
+                    cid = msg.get("conversation_id") or ""
+                    log(f"Antigravity session {cid} ready" if cid else "Antigravity session ready")
+                elif event == "step_update":
+                    su = msg.get("step_update") or {}
+                    step_type = su.get("step_type")
+                    if step_type == "agent_response":
+                        delta = su.get("text_delta") or ""
+                        if delta:
+                            sys.stdout.write(delta)
+                            sys.stdout.flush()
+                            streamed_text = True
+                    elif step_type == "tool" and su.get("state") == "DONE":
+                        if streamed_text:
+                            sys.stdout.write("\n")
+                            sys.stdout.flush()
+                            streamed_text = False
+                        tool_name = su.get("tool_name") or (su.get("tool_info") or {}).get("name") or "tool"
+                        log(f"tool: {tool_name}")
+                elif event == "result":
+                    if streamed_text:
+                        sys.stdout.write("\n")
+                        sys.stdout.flush()
+                        streamed_text = False
+                    res = msg.get("result") or {}
+                    status = res.get("status", "")
+                    if status and status != "SUCCESS":
+                        err = res.get("error") or ""
+                        log(f"turn ended with status={status}" + (f": {err}" if err else ""))
+                    self.reporter.set(False)
+                    with self._cond:
+                        self._busy = False
+                        self._cond.notify_all()
+        finally:
+            self.reporter.set(False)
+            self.stop.set()
+            self.wake_sender()
+
+
+def run_agy(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
+    exe = _find_agy()
+    if not exe:
+        log("'agy' (Antigravity CLI) is not on PATH. Install Antigravity CLI first.")
+        return 1
+
+    state_dir = ROOT / "data" / "client" / me["name"]
+    _configure_agy_mcp(me["mcp_url"], api.token)
+    settings_path = _write_agy_settings(state_dir)
+
+    cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json"]
+    if "--server" not in extra and "--no-server" not in extra:
+        cmd.append("--no-server")
+    if not any(a == "--settings" or a.startswith("--settings=") for a in extra):
+        cmd.extend(["--settings", str(settings_path)])
+    cmd.extend(extra)
+
+    env = {**_child_env(api.server), "AGY_CLI_DISABLE_AUTO_UPDATE": "1"}
+    stop = threading.Event()
+    reporter = ActivityReporter(api, stop)
+    builder = PromptBuilder(api, me["name"])
+
+    log(f"starting Antigravity (agy) as @{me['name']} in {cwd}")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(cwd),
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        bufsize=1,
+    )
+    session = AgySession(proc, builder, reporter, me["name"], stop)
+
+    prev_sigint = signal.getsignal(signal.SIGINT)
+
+    def _on_sigint(_signum, _frame):
+        if stop.is_set():
+            try:
+                proc.terminate()
+            except OSError:
+                pass
+            return
+        log("shutting down...")
+        stop.set()
+        session.wake_sender()
+        session._close_stdin()
+
+    signal.signal(signal.SIGINT, _on_sigint)
+    try:
+        sender = threading.Thread(target=session.sender_loop, daemon=True)
+        poller = threading.Thread(target=poll_triggers, args=(api, session.enqueue, stop), daemon=True)
+        sender.start()
+        poller.start()
+        session.reader_loop()
+        try:
+            return proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                return proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                return proc.wait()
+    finally:
+        signal.signal(signal.SIGINT, prev_sigint)
+        stop.set()
+        session.wake_sender()
+        session._close_stdin()
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
@@ -728,7 +996,7 @@ def main():
     if "--" in argv:
         i = argv.index("--")
         argv, extra = argv[:i], argv[i + 1:]
-    parser = argparse.ArgumentParser(description="Join Claude Code or Codex to an agentchattr server.")
+    parser = argparse.ArgumentParser(description="Join Claude Code, Codex, or Antigravity (agy) to an agentchattr server.")
     parser.add_argument("profile", nargs="?", help="profile name in client.local.toml")
     parser.add_argument("--server", help="chat server URL, e.g. http://chat-server:8300")
     parser.add_argument("--token", help="client token from `python tokens.py add`")
@@ -752,9 +1020,9 @@ def main():
         raise SystemExit(f"Error: cannot reach {server}: {exc}")
     log(f"connected to {api.server} as @{me['name']} ({me['kind']})")
 
-    runner = {"claude": run_claude, "codex": run_codex}.get(me["kind"])
+    runner = {"claude": run_claude, "codex": run_codex, "agy": run_agy, "antigravity": run_agy}.get(me["kind"])
     if runner is None:
-        raise SystemExit(f"Error: token kind '{me['kind']}' is not an agent (claude or codex).")
+        raise SystemExit(f"Error: token kind '{me['kind']}' is not an agent (claude, codex, or agy).")
     # Ctrl+C belongs to the CLI (interrupt a turn); this process stays until it exits.
     # A no-op handler rather than SIG_IGN, which POSIX children would inherit.
     signal.signal(signal.SIGINT, lambda *_: None)

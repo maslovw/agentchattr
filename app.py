@@ -44,6 +44,7 @@ registry: RuntimeRegistry | None = None
 session_store: SessionStore | None = None
 session_engine: SessionEngine | None = None
 tokens: TokenStore | None = None
+_synced_tokens_version: int = -1
 remote_outbox: RemoteOutbox | None = None
 config: dict = {}
 ws_clients: set[WebSocket] = set()
@@ -219,16 +220,21 @@ def human_for_token(token: str) -> str | None:
 
 def _sync_tokens(force: bool = False):
     """Push token-provisioned agent clients into the registry when tokens.json changes."""
-    if tokens and registry and (tokens.reload_if_changed() or force):
+    global _synced_tokens_version
+    if not (tokens and registry):
+        return
+    changed = tokens.reload_if_changed()
+    if changed or force or tokens.version != _synced_tokens_version:
         registry.sync_fixed(tokens.agents())
+        _synced_tokens_version = tokens.version
 
 
 def _resolve_fixed_token(token: str) -> str | None:
     """registry.token_resolver: map a remote agent client's token to its name."""
     rec = tokens.resolve(token) if tokens else None
+    _sync_tokens()
     if not rec or rec["kind"] == "human":
         return None
-    _sync_tokens()
     return rec["name"]
 
 

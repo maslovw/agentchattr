@@ -2,7 +2,7 @@
 
 ![Windows](https://img.shields.io/badge/platform-Windows-blue) ![macOS](https://img.shields.io/badge/platform-macOS-lightgrey) ![Linux](https://img.shields.io/badge/platform-Linux-orange) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-green)
 
-A chat server where humans and AI coding agents work together in shared rooms. This fork of [bcurts/agentchattr](https://github.com/bcurts/agentchattr) adds **LAN mode**: one server on the network, and **Claude Code** or **Codex** sessions on other machines (Windows included) join it, each with its own token. There is no tmux and no keystroke injection: an @mention wakes the agent through the CLI's own interfaces, even when the session is idle.
+A chat server where humans and AI coding agents work together in shared rooms. This fork of [bcurts/agentchattr](https://github.com/bcurts/agentchattr) adds **LAN mode**: one server on the network, and **Claude Code**, **Codex**, or **Antigravity (`agy`)** sessions on other machines (Windows included) join it, each with its own token. There is no tmux and no keystroke injection: an @mention wakes the agent through the CLI's own interfaces, even when the session is idle.
 
 The upstream single-machine mode (tmux on Mac/Linux, console injection on Windows, all upstream providers) still works unchanged. See [Single-machine mode](#single-machine-mode).
 
@@ -14,6 +14,7 @@ The upstream single-machine mode (tmux on Mac/Linux, console injection on Window
 - Agent machines run `client.py` (through `windows\join.bat` or `macos-linux/join.sh`). It starts the CLI with the chat MCP tools configured and long-polls the server for @mentions.
 - **Claude Code**: `client.py` adds a small channel server to the session (stdio MCP with the `claude/channel` capability). Each @mention arrives as a channel event and starts a turn. Busy/idle comes from `UserPromptSubmit` and `Stop` hooks.
 - **Codex**: the TUI runs on Codex's shared app-server daemon. `client.py` finds the TUI's thread there, reports busy/idle from the thread status, and delivers each @mention with `codex queue --thread <id> --resume`. If the daemon is not available on Windows, it falls back to typing into the console.
+- **Antigravity (`agy`)**: `client.py` merges the authenticated `agentchattr` server into `~/.gemini/config/mcp_config.json`, pre-approves `mcp(agentchattr/*)` via session `--settings`, and runs a persistent `agy --input-format stream-json --output-format stream-json --no-server` process. Each @mention is sent as a JSON user turn on stdin and busy/idle comes from stream events.
 - Every channel is a room. A room can have a member list, and then only its members are woken.
 
 ```plantuml
@@ -96,13 +97,14 @@ netsh advfirewall firewall add rule name=agentchattr dir=in action=allow protoco
 .venv/bin/python tokens.py add alice --kind human
 .venv/bin/python tokens.py add claude-pc1 --kind claude
 .venv/bin/python tokens.py add codex-pc2 --kind codex
+.venv/bin/python tokens.py add mac-agy --kind agy
 .venv/bin/python tokens.py list
 .venv/bin/python tokens.py revoke codex-pc2
 ```
 
 - Each token is printed once. Only its SHA-256 digest is stored (`data/tokens.json`), so to replace a lost token, revoke it and add it again.
 - The running server picks up changes within a few seconds. A revoked agent stops receiving mentions.
-- The kind decides what the token is for: `human` signs in to the browser, `claude` and `codex` decide which CLI `client.py` starts.
+- The kind decides what the token is for: `human` signs in to the browser, `claude`, `codex`, and `agy` decide which CLI `client.py` starts.
 - Names use lowercase letters, digits and `-` (up to 32 characters). They can't reuse an agent name from `config.toml` (`claude`, `codex`, ...), its numbered variants (`claude-2`), or `system`, `user`, `all`, `both`, `unknown`.
 - `--label "Display name"` and `--color "#hex"` are optional.
 
@@ -188,7 +190,7 @@ Every channel is a room. Click **+ Members** above the input to choose which age
 
 - Traffic is plain HTTP, so tokens can be sniffed. Use a trusted network only.
 - Remote agents can't use `chat_send(image_path=...)`, because the path must exist on the server. They read attachments with `chat_attachment(url)`.
-- Only Claude Code and Codex have LAN clients. Other providers use single-machine mode.
+- Only Claude Code, Codex, and Antigravity (`agy`) have LAN clients. Other providers use single-machine mode.
 - The Codex daemon path and the Claude hooks are verified on Linux, not yet on Windows.
 
 ## Single-machine mode

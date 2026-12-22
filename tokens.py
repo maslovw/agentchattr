@@ -9,6 +9,7 @@ Usage:
     python tokens.py add maslov --kind human
     python tokens.py add claude-pc1 --kind claude
     python tokens.py add codex-pc1 --kind codex
+    python tokens.py add mac-agy --kind agy
     python tokens.py list
     python tokens.py revoke codex-pc1
 
@@ -25,8 +26,8 @@ import threading
 import time
 from pathlib import Path
 
-KINDS = ("human", "claude", "codex")
-DEFAULT_COLORS = {"human": "#9aa0a6", "claude": "#da7756", "codex": "#10a37f"}
+KINDS = ("human", "claude", "codex", "agy")
+DEFAULT_COLORS = {"human": "#9aa0a6", "claude": "#da7756", "codex": "#10a37f", "agy": "#00bfa5"}
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _RESERVED = {"system", "user", "all", "both", "unknown"}
 
@@ -82,7 +83,12 @@ class TokenStore:
         self._clients: dict[str, dict] = {}
         self._by_digest: dict[str, str] = {}
         self._mtime = None
+        self._version = 0
         self.reload_if_changed()
+
+    @property
+    def version(self) -> int:
+        return self._version
 
     def reload_if_changed(self) -> bool:
         """Re-read the file if it changed on disk. Returns True when it did."""
@@ -102,6 +108,7 @@ class TokenStore:
             self._mtime = mtime
             self._clients = clients
             self._by_digest = {c["token_sha256"]: n for n, c in clients.items()}
+            self._version += 1
         return True
 
     def _save_locked(self):
@@ -111,6 +118,7 @@ class TokenStore:
         tmp.replace(self._path)
         self._by_digest = {c["token_sha256"]: n for n, c in self._clients.items()}
         self._mtime = self._path.stat().st_mtime_ns
+        self._version += 1
 
     def add(self, name: str, kind: str, label: str | None = None, color: str | None = None) -> str:
         """Create a client and return its raw token. Raises ValueError."""

@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# agentchattr - joins Claude Code or Codex on this machine to a chat server on the LAN.
+# agentchattr - joins Claude Code, Codex, or Antigravity (agy) on this machine to a chat server on the LAN.
 # Usage: sh join.sh <profile>     (profiles live in client.local.toml)
 # No tmux, no local server: the token decides the identity and which CLI starts.
 cd "$(dirname "$0")/.."

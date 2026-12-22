@@ -38,6 +38,11 @@ class TokenStoreTests(unittest.TestCase):
         self.assertIsNone(self.tokens.resolve(token + "x"))
         self.assertNotIn(token, self.path.read_text("utf-8"))
 
+        agy_token = self.tokens.add("mac-agy", "agy")
+        self.assertEqual(self.tokens.resolve(agy_token)["name"], "mac-agy")
+        self.assertEqual(self.tokens.resolve(agy_token)["kind"], "agy")
+        self.assertEqual(self.tokens.resolve(agy_token)["color"], "#00bfa5")
+
     def test_names_that_shadow_config_agents_or_reserved_words_are_rejected(self):
         for name in ("claude", "codex-2", "system", "all", "Bad Name", "-x"):
             with self.subTest(name=name), self.assertRaises(ValueError):
@@ -250,6 +255,17 @@ class ServerTests(unittest.TestCase):
         self.assertFalse(self.registry.is_registered("claude-pc1"))
         self.assertEqual(mcp_bridge.get_role("claude-pc1"), "Reviewer")  # name is stable, role stays
         self.assertEqual(self.client.get("/api/agent/me", headers=h).status_code, 200)  # comes back
+
+    def test_token_added_by_cli_works_immediately_on_first_request(self):
+        # Adding a token from a separate TokenStore (like `tokens.py add`) must
+        # work on the very first HTTP call without waiting for the background loop.
+        cli_store = TokenStore(self.tokens._path, reserved_bases=LEGACY_AGENTS)
+        new_token = cli_store.add("mac-agy", "agy")
+        time.sleep(0.01)
+        self.tokens._path.touch()
+        resp = self.client.get("/api/agent/me", headers=self.bearer(new_token))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual((resp.json()["name"], resp.json()["kind"]), ("mac-agy", "agy"))
 
 
 class McpGateTests(unittest.TestCase):

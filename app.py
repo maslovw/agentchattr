@@ -581,6 +581,7 @@ def configure(cfg: dict, session_token: str = ""):
                         sender,
                         full_text,
                         channel=channel,
+                        metadata={"scheduled": True, "schedule_id": s["id"]},
                     )
                     if s.get("one_shot"):
                         schedules.delete(s["id"])
@@ -895,7 +896,8 @@ async def _handle_new_message(msg: dict):
                            "errors": ["Invalid JSON in session block"], "valid": False},
             )
 
-    raw_targets = router.get_targets(sender, text, channel)
+    is_scheduled = bool((msg.get("metadata") or {}).get("scheduled"))
+    raw_targets = router.get_targets(sender, text, channel, scheduled=is_scheduled)
     # Resolve base family names to actual registered instances
     # e.g. 'claude' → 'claude-prime' when slot-1 was renamed
     targets = []

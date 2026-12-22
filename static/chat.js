@@ -3985,6 +3985,9 @@ function renderSchedulesBar() {
     for (const s of schedulesList) {
         const row = document.createElement('div');
         row.className = 'schedule-row' + (s.active === false ? ' paused' : '');
+        if (s.created_by) {
+            row.title = `Created by ${s.created_by} (#${s.channel || 'general'})`;
+        }
 
         const targets = document.createElement('span');
         targets.className = 'schedule-targets';

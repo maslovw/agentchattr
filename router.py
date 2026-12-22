@@ -54,10 +54,20 @@ class Router:
     def _is_agent(self, sender: str) -> bool:
         return sender.lower() in self.agent_names
 
-    def get_targets(self, sender: str, text: str, channel: str = "general") -> list[str]:
+    def get_targets(self, sender: str, text: str, channel: str = "general",
+                    scheduled: bool = False) -> list[str]:
         """Determine which agents should receive this message."""
         ch = self._get_ch(channel)
         mentions = self.parse_mentions(text)
+
+        if scheduled:
+            # A due scheduled prompt starts a fresh wake cycle (even if the
+            # schedule was created by an agent targeting itself). Subsequent
+            # agent replies still increment hop_count and obey max_hops.
+            ch["hop_count"] = 0
+            ch["paused"] = False
+            ch["guard_emitted"] = False
+            return mentions
 
         if not self._is_agent(sender):
             # Human message resets hop counter and unpauses

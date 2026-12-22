@@ -18,10 +18,82 @@ _DAILY_RE = re.compile(
     r"daily\s+at\s+(\d{1,2}):(\d{2})\b",
     re.IGNORECASE
 )
+_RELATIVE_PREFIX_RE = re.compile(r"^\s*in\s+(.+?)\s*$", re.IGNORECASE)
+_RELATIVE_PART_RE = re.compile(r"(\d+)\s*(d|days?|h|hrs?|hours?|m|mins?|minutes?)\b", re.IGNORECASE)
+_ABS_DATETIME_RE = re.compile(
+    r"^\s*(?:at\s+)?(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})\s*$",
+    re.IGNORECASE,
+)
+_ABS_TIME_ONLY_RE = re.compile(
+    r"^\s*at\s+(\d{1,2}):(\d{2})\s*$",
+    re.IGNORECASE,
+)
 
 # Upper bound for an explicit send time (2100-01-01). Anything beyond this is
 # a mistake or an attack: it never fires, so the row sticks in the list forever.
 MAX_SEND_AT = 4102444800.0
+
+
+def parse_relative_delay(spec: str) -> int | None:
+    """Parse relative one-shot delay like 'in 30m', 'in 2h 30m', 'in 1d'.
+
+    Returns delay in seconds (minimum 60s), or None if not a relative delay spec.
+    """
+    m = _RELATIVE_PREFIX_RE.match(spec or "")
+    if not m:
+        return None
+    rest = m.group(1)
+    parts = list(_RELATIVE_PART_RE.finditer(rest))
+    if not parts:
+        return None
+    # Reject trailing/unrecognized junk so e.g. 'in 2 bananas' fails cleanly
+    stripped = _RELATIVE_PART_RE.sub("", rest).strip(" ,+")
+    if stripped:
+        return None
+    total = 0
+    for part in parts:
+        val = int(part.group(1))
+        unit = part.group(2).lower()
+        if unit.startswith("d"):
+            total += val * 86400
+        elif unit.startswith("h"):
+            total += val * 3600
+        elif unit.startswith("m"):
+            total += val * 60
+    if total <= 0:
+        return None
+    return max(60, total)
+
+
+def parse_one_shot_at(spec: str, now: float | None = None) -> float | None:
+    """Parse an absolute one-shot timestamp like 'at 2026-12-22 15:30' or 'at 15:30'.
+
+    Returns epoch timestamp, or None if spec is not an absolute one-shot expression.
+    """
+    from datetime import datetime, timedelta
+    text = (spec or "").strip()
+    m = _ABS_DATETIME_RE.match(text)
+    if m:
+        date_str, hour_s, min_s = m.group(1), m.group(2), m.group(3)
+        try:
+            dt = datetime.strptime(f"{date_str} {int(hour_s):02d}:{int(min_s):02d}", "%Y-%m-%d %H:%M")
+        except ValueError:
+            return None
+        return dt.timestamp()
+
+    m2 = _ABS_TIME_ONLY_RE.match(text)
+    if m2:
+        hour, minute = int(m2.group(1)), int(m2.group(2))
+        if hour > 23 or minute > 59:
+            return None
+        cur = time.time() if now is None else now
+        today = datetime.fromtimestamp(cur)
+        target = today.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if target.timestamp() <= cur:
+            target = target + timedelta(days=1)
+        return target.timestamp()
+
+    return None
 
 
 def parse_schedule_spec(spec: str) -> tuple[int | None, str | None]:

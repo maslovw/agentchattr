@@ -16,6 +16,7 @@ from mcp.server.fastmcp import Context, FastMCP, Image
 from mcp.server.transport_security import TransportSecuritySettings
 
 from store import upload_name
+from schedules import compute_next_run, parse_one_shot_at, parse_relative_delay, parse_schedule_spec
 from tokens import is_local_request
 
 log = logging.getLogger(__name__)
@@ -25,7 +26,12 @@ store = None
 rules = None
 summaries = None
 jobs = None  # set by run.py — JobStore instance
+schedules = None  # set by run.py — ScheduleStore instance
 room_settings = None  # set by run.py — dict with "channels" list etc.
+
+# Guardrails for agent-created wake timers (humans in the Web UI are unrestricted)
+_AGENT_MIN_RECURRING_SECONDS = 900  # 15 minutes
+_AGENT_MAX_SCHEDULES = 5            # max schedules owned by a single agent
 registry = None       # set by run.py — RuntimeRegistry instance
 config = None         # set by run.py — full config.toml dict
 router = None         # set by run.py — Router instance
@@ -91,7 +97,10 @@ _MCP_INSTRUCTIONS = (
     "To offer an Accept/Dismiss card in a job, start the message with [suggestion]; Accept triggers you "
     "with context.\n\n"
     "Attachments in chat_read carry a file_path on the chat server's disk. If you run on a different "
-    "machine, call chat_attachment(url=...) with the attachment's url instead of opening file_path."
+    "machine, call chat_attachment(url=...) with the attachment's url instead of opening file_path.\n\n"
+    "Schedules: use chat_schedule(action='list'|'create'|'toggle'|'delete', sender=...) to set one-shot "
+    "('in 30m', 'at 15:00') or recurring ('every 1h', 'daily at 09:00', min 15m) wake timers. All schedules "
+    "appear in the web UI where humans can pause or delete them; you can only toggle/delete your own."
 )
 
 # --- Tool implementations (shared between both servers) ---
@@ -973,9 +982,151 @@ def chat_summary(
     return f"Unknown action: {action}. Valid actions: read, write."
 
 
+def chat_schedule(
+    action: str,
+    sender: str,
+    prompt: str = "",
+    spec: str = "",
+    targets: list[str] = [],
+    channel: str = "",
+    one_shot: bool = False,
+    schedule_id: str = "",
+    ctx: Context | None = None,
+) -> str:
+    """Create, list, pause/resume, or delete wake timers visible in the web UI.
+
+    Actions:
+      - list: List all schedules (active and paused) as JSON.
+      - create: Schedule a wake message. Requires prompt and spec.
+          * spec formats:
+              - One-shot relative: 'in 30m', 'in 2h', 'in 2h 30m', 'in 1d' (min 1m)
+              - One-shot absolute: 'at 15:30', 'at 2026-12-22 15:30'
+              - Recurring interval: 'every 30m', 'every 2h', 'every 1d' (min 15m for agents)
+              - Daily: 'daily at 09:00' (set one_shot=True to fire once at next HH:MM)
+          * targets: agent names to wake (default: [sender], i.e. self-wake).
+          * channel: target channel (default: last channel read by sender, or 'general').
+      - toggle: Pause or resume a schedule you created (requires schedule_id).
+      - delete: Delete a schedule you created (requires schedule_id).
+
+    Guardrails: agents may hold at most 5 schedules at once, recurring intervals must be
+    at least 15 minutes, and agents can only toggle or delete schedules they created.
+    Humans can pause or delete any schedule from the web UI."""
+    sender, err = _resolve_tool_identity(sender, ctx, field_name="sender", required=True)
+    if err:
+        return err
+    if not schedules:
+        return "Error: schedule store not available."
+
+    if registry and registry.is_pending(sender):
+        return "Error: identity not confirmed. Call chat_claim(sender=your_base_name) to get your identity."
+    if registry and sender in registry.get_bases() and registry.family_instance_count(sender) >= 2:
+        inst = registry.get_instance(sender)
+        if not inst or inst.get("state") != "active":
+            return (f"Error: multiple {sender} instances are registered. "
+                    f"Call chat_claim(sender='{sender}') to get your unique identity, then use the confirmed_name as sender.")
+    if registry and registry.is_agent_family(sender) and not registry.is_registered(sender):
+        return f"Error: sender '{sender}' is not registered. Call chat_claim(sender=your_base_name) to get your identity."
+
+    act = (action or "").strip().lower()
+
+    if act == "list":
+        return json.dumps(schedules.list_all(), ensure_ascii=False)
+
+    if act == "create":
+        text = (prompt or "").strip()
+        spec_str = (spec or "").strip()
+        if not text:
+            return "Error: prompt is required."
+        if not spec_str:
+            return "Error: spec is required (e.g. 'in 30m', 'at 15:00', 'every 2h', 'daily at 09:00')."
+
+        own_count = sum(1 for s in schedules.list_all() if s.get("created_by") == sender)
+        if own_count >= _AGENT_MAX_SCHEDULES:
+            return (f"Error: schedule limit reached ({_AGENT_MAX_SCHEDULES} max per agent). "
+                    "Delete an existing schedule first.")
+
+        raw_targets = list(targets) if targets else [sender]
+        clean_targets: list[str] = []
+        for t in raw_targets:
+            name = (t or "").strip().lstrip("@")
+            if name and name not in clean_targets:
+                clean_targets.append(name)
+        if not clean_targets:
+            return "Error: at least one target is required."
+
+        target_channel = (channel or "").strip().lstrip("#")
+        if not target_channel:
+            with _last_read_lock:
+                target_channel = _last_read_channel.get(sender, "") or "general"
+
+        interval_sec: int | None = None
+        daily_at: str | None = None
+        send_at: float | None = None
+        is_one_shot = bool(one_shot)
+
+        rel_delay = parse_relative_delay(spec_str)
+        if rel_delay is not None:
+            is_one_shot = True
+            send_at = time.time() + rel_delay
+        else:
+            abs_ts = parse_one_shot_at(spec_str)
+            if abs_ts is not None:
+                is_one_shot = True
+                send_at = abs_ts
+            else:
+                interval_sec, daily_at = parse_schedule_spec(spec_str)
+                if interval_sec is None:
+                    return (f"Error: invalid schedule spec '{spec_str}'. "
+                            "Use e.g. 'in 30m', 'in 2h 30m', 'at 15:00', 'at YYYY-MM-DD HH:MM', "
+                            "'every 30m', 'every 2h', or 'daily at 09:00'.")
+                if is_one_shot:
+                    if daily_at:
+                        send_at = compute_next_run(86400, None, daily_at=daily_at)
+                    else:
+                        send_at = time.time() + interval_sec
+                elif interval_sec < _AGENT_MIN_RECURRING_SECONDS:
+                    min_m = _AGENT_MIN_RECURRING_SECONDS // 60
+                    return (f"Error: recurring agent schedules must be at least {min_m} minutes apart "
+                            f"(got {interval_sec // 60}m). Use a one-shot like 'in 5m' for short delays.")
+
+        try:
+            created = schedules.create(
+                prompt=text,
+                targets=clean_targets,
+                channel=target_channel,
+                interval_seconds=interval_sec,
+                daily_at=daily_at,
+                one_shot=is_one_shot,
+                send_at=send_at,
+                created_by=sender,
+            )
+        except ValueError as exc:
+            return f"Error: {exc}"
+
+        return json.dumps(created, ensure_ascii=False)
+
+    if act in ("delete", "toggle"):
+        sid = (schedule_id or "").strip()
+        if not sid:
+            return f"Error: schedule_id is required for action='{act}'."
+        existing = schedules.get(sid)
+        if not existing:
+            return f"Error: schedule '{sid}' not found."
+        if existing.get("created_by") != sender:
+            return f"Error: you can only {act} schedules you created (owned by '{existing.get('created_by', 'user')}')."
+        if act == "delete":
+            schedules.delete(sid)
+            return json.dumps({"deleted": sid})
+        updated = schedules.toggle(sid)
+        return json.dumps(updated, ensure_ascii=False)
+
+    return f"Unknown action: {action}. Valid actions: list, create, toggle, delete."
+
+
 _ALL_TOOLS = [
     chat_send, chat_read, chat_resync, chat_join, chat_who, chat_rules, chat_decision,
     chat_channels, chat_set_hat, chat_claim, chat_summary, chat_propose_job, chat_attachment,
+    chat_schedule,
 ]
 
 

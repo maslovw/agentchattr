@@ -36,6 +36,22 @@ class LoopGuardTests(unittest.TestCase):
         router.set_max_hops(4)
         self.assertEqual(self.bounce(router, 10), 4)
 
+    def test_raising_limit_unpauses_paused_channel(self):
+        router = Router(["claude", "codex"], "none", 4)
+        self.assertEqual(self.bounce(router, 6), 4)
+        self.assertTrue(router.is_paused())
+        router.set_max_hops(20)
+        self.assertFalse(router.is_paused())
+        self.assertEqual(self.bounce(router, 3), 3)
+
+    def test_set_max_hops_zero_disables_and_unpauses(self):
+        router = Router(["claude", "codex"], "none", 4)
+        self.bounce(router, 6)
+        self.assertTrue(router.is_paused())
+        router.set_max_hops(0)
+        self.assertFalse(router.is_paused())
+        self.assertEqual(self.bounce(router, 10), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

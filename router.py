@@ -106,9 +106,14 @@ class Router:
             return [m for m in mentions if m != sender]
 
     def set_max_hops(self, hops: int):
-        """Change the limit. Coming back from 0 (off), channels start counting afresh."""
-        if not self.max_hops:
+        """Change the limit. Disabling (0) or raising above current hops unpauses channels."""
+        if not self.max_hops or not hops:
             self._channels.clear()
+        elif hops > self.max_hops:
+            for ch in self._channels.values():
+                if ch["paused"] and ch["hop_count"] <= hops:
+                    ch["paused"] = False
+                    ch["guard_emitted"] = False
         self.max_hops = hops
 
     def continue_routing(self, channel: str = "general"):

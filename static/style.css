@@ -5141,3 +5141,34 @@ body.agent-dragging, body.agent-dragging * { cursor: grabbing !important; user-s
         max-height: 85dvh !important;
     }
 }
+
+/* Loop guard inline Off toggle */
+.setting-hops-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.setting-hops-off {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-input, transparent);
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.setting-hops-off:hover {
+    color: var(--text);
+    border-color: var(--text-dim);
+}
+
+.setting-hops-off.active {
+    background: rgba(251, 191, 36, 0.16);
+    border-color: var(--warning, #fbbf24);
+    color: var(--warning, #fbbf24);
+}

@@ -90,12 +90,15 @@
             </div>
             <div class="settings-field">
                 <label for="setting-hops">Loop guard</label>
-                <div class="sched-num-wrap">
-                    <input type="number" id="setting-hops" class="sched-pop-num" min="0" max="50" value="4" title="How many times agents can wake each other before the chat pauses for you. 0 = never pause.">
-                    <div class="sched-num-btns">
-                        <button type="button" onclick="stepNumInput('setting-hops',1)" tabindex="-1">&#9650;</button>
-                        <button type="button" onclick="stepNumInput('setting-hops',-1)" tabindex="-1">&#9660;</button>
+                <div class="setting-hops-row">
+                    <div class="sched-num-wrap">
+                        <input type="number" id="setting-hops" class="sched-pop-num" min="0" max="50" value="4" title="How many times agents can wake each other before the chat pauses for you. 0 = off (unlimited).">
+                        <div class="sched-num-btns">
+                            <button type="button" onclick="stepNumInput('setting-hops',1)" tabindex="-1">&#9650;</button>
+                            <button type="button" onclick="stepNumInput('setting-hops',-1)" tabindex="-1">&#9660;</button>
+                        </div>
                     </div>
+                    <button type="button" id="setting-hops-off" class="setting-hops-off" onclick="toggleLoopGuardOff()" title="Disable loop guard (0 = unlimited agent hops)">Off</button>
                 </div>
             </div>
             <div class="settings-field">

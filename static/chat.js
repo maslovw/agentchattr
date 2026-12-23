@@ -2233,6 +2233,7 @@ function applySettings(data) {
     }
     if (data.max_agent_hops !== undefined) {
         document.getElementById('setting-hops').value = data.max_agent_hops;
+        _syncLoopGuardOffBtn(data.max_agent_hops);
     }
     if (data.history_limit !== undefined) {
         document.getElementById('setting-history').value = String(data.history_limit);
@@ -2307,7 +2308,11 @@ window.closeMobileOverlays = closeMobileOverlays;
 function toggleSettings() {
     const bar = document.getElementById('settings-bar');
     const opening = bar.classList.contains('hidden');
-    if (opening) closeMobileOverlays('settings');
+    if (opening) {
+        closeMobileOverlays('settings');
+    } else {
+        saveSettings();
+    }
     bar.classList.toggle('hidden');
     document.getElementById('settings-toggle').classList.toggle('active', !bar.classList.contains('hidden'));
     if (!bar.classList.contains('hidden') && window.innerWidth > 768) {
@@ -2408,11 +2413,42 @@ function saveSettings() {
     }
 }
 
+function _syncLoopGuardOffBtn(val) {
+    const btn = document.getElementById('setting-hops-off');
+    if (!btn) return;
+    const isOff = Number(val) === 0;
+    btn.classList.toggle('active', isOff);
+    btn.setAttribute('aria-pressed', isOff ? 'true' : 'false');
+}
+
+let _lastNonZeroHops = 20;
+function toggleLoopGuardOff() {
+    const el = document.getElementById('setting-hops');
+    if (!el) return;
+    const cur = parseInt(el.value);
+    if (cur === 0) {
+        el.value = _lastNonZeroHops > 0 ? _lastNonZeroHops : 20;
+    } else {
+        if (Number.isFinite(cur) && cur > 0) _lastNonZeroHops = cur;
+        el.value = 0;
+    }
+    _syncLoopGuardOffBtn(el.value);
+    saveSettings();
+}
+
 function setupSettingsKeys() {
-    // Auto-save on blur/Enter for text/number fields
+    // Auto-save on blur/Enter/change for text/number fields (change covers ▲/▼ steppers!)
     for (const id of ['setting-username', 'setting-subtitle', 'setting-hops']) {
         const el = document.getElementById(id);
         el.addEventListener('blur', () => saveSettings());
+        if (id === 'setting-hops') {
+            el.addEventListener('change', () => {
+                const v = parseInt(el.value);
+                if (Number.isFinite(v) && v > 0) _lastNonZeroHops = v;
+                _syncLoopGuardOffBtn(el.value);
+                saveSettings();
+            });
+        }
         el.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();

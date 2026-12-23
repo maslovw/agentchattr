@@ -126,7 +126,7 @@ def main():
             return HTMLResponse(_login_page("Unknown or revoked token."), status_code=403,
                                 headers={"X-Frame-Options": "SAMEORIGIN"})
         resp = RedirectResponse("/", status_code=303)
-        resp.set_cookie("agentchattr_token", token, httponly=True, samesite="strict",
+        resp.set_cookie("agentchattr_token", token, httponly=True, samesite="lax",
                         max_age=180 * 24 * 3600)
         return resp
 

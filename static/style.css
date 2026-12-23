@@ -2099,6 +2099,7 @@ body.channels-in-sidebar #channel-bar {
 
 .rule-edit-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-top: 4px;
 }
@@ -2111,6 +2112,11 @@ body.channels-in-sidebar #channel-bar {
     border-radius: var(--radius-sm);
     cursor: pointer;
     border: none;
+}
+
+.rule-edit-actions .activate-btn {
+    background: var(--success);
+    color: #0b1220;
 }
 
 .rule-edit-actions .save-btn {

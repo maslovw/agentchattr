@@ -396,6 +396,17 @@ function toggleRuleStatus(id) {
     }
 }
 
+function setRuleStatus(id, targetStatus) {
+    const type = {
+        active: 'rule_activate',
+        draft: 'rule_make_draft',
+        archived: 'rule_deactivate',
+    }[targetStatus];
+    if (!type) return;
+    window.ws.send(JSON.stringify({ type, id }));
+    cancelRuleEdit(id);
+}
+
 function editRule(id) {
     const rules = window.rules;
     const d = rules.find(r => r.id === id);
@@ -405,12 +416,30 @@ function editRule(id) {
     if (!card || card.classList.contains('editing')) return;
     card.classList.add('editing');
 
+    const status = (d.status === 'approved' || d.status === 'active')
+        ? 'active'
+        : (d.status === 'archived' || d.status === 'deactivated')
+            ? 'archived'
+            : 'draft';
+
+    const statusButtons = [];
+    if (status !== 'active') {
+        statusButtons.push(`<button class="activate-btn" onclick="event.stopPropagation();setRuleStatus(${id},'active')">Activate</button>`);
+    }
+    if (status !== 'draft') {
+        statusButtons.push(`<button class="cancel-btn" onclick="event.stopPropagation();setRuleStatus(${id},'draft')">Draft</button>`);
+    }
+    if (status !== 'archived') {
+        statusButtons.push(`<button class="cancel-btn" onclick="event.stopPropagation();setRuleStatus(${id},'archived')">Archive</button>`);
+    }
+
     const editArea = document.createElement('div');
     editArea.className = 'rule-edit-area';
     editArea.onclick = (e) => e.stopPropagation();
     editArea.innerHTML = `
         <textarea class="rule-edit-field" rows="1">${window.escapeHtml(d.text || '')}</textarea>
         <div class="rule-edit-actions">
+            ${statusButtons.join('')}
             <button class="save-btn" onclick="event.stopPropagation();saveRuleEdit(${id})">Save</button>
             <button class="cancel-btn" onclick="event.stopPropagation();cancelRuleEdit(${id})">Cancel</button>
             <span style="flex:1"></span>

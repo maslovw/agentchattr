@@ -50,6 +50,7 @@ _SENDER_PARAMS = {
     "chat_claim": "sender",
     "chat_summary": "sender",
     "chat_propose_job": "sender",
+    "chat_jobs": "sender",
     "chat_schedule": "sender",
 }
 

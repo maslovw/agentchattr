@@ -94,6 +94,8 @@ _MCP_INSTRUCTIONS = (
     "(title and body) then the thread; reply with chat_send(job_id=N, message=...), not in the channel. "
     "Propose a job with chat_propose_job only when the user asks, or when the task is scoped: a concrete "
     "outcome, a clear boundary, done criteria, an owner and a sensible size. Otherwise ask in chat. "
+    "Use chat_jobs(action='list'|'review', sender=...) to list jobs or mark a finished job ready for human review "
+    "(agents cannot close jobs directly). "
     "To offer an Accept/Dismiss card in a job, start the message with [suggestion]; Accept triggers you "
     "with context.\n\n"
     "Attachments in chat_read carry a file_path on the chat server's disk. If you run on a different "
@@ -363,6 +365,80 @@ def chat_propose_job(
     with _presence_lock:
         _presence[sender] = time.time()
     return f"Proposed job (msg_id={msg['id']}): {title}"
+
+
+def chat_jobs(
+    action: str,
+    sender: str,
+    job_id: int = 0,
+    note: str = "",
+    status: str = "",
+    channel: str = "",
+    ctx: Context | None = None,
+) -> str:
+    """List jobs or mark an open/active job as ready for human review.
+
+    Actions:
+      - list: List jobs as JSON (optional filters: status='open'|'done'|'review'|'archived', channel).
+      - review: Mark a job 'review' (Ready for review) so a human can inspect and close it.
+                Requires job_id. Optional note is appended as a message in the job thread.
+                Agents cannot close/archive or delete jobs directly.
+    """
+    sender, err = _resolve_tool_identity(sender, ctx, field_name="sender", required=True)
+    if err:
+        return err
+    if jobs is None:
+        return "Error: jobs store not available."
+
+    act = (action or "").strip().lower()
+    with _presence_lock:
+        _presence[sender] = time.time()
+
+    if act == "list":
+        ch = channel.strip() or None
+        st = status.strip().lower() or None
+        if st and st not in ("open", "done", "review", "archived"):
+            return f"Error: invalid status '{st}'. Valid: open, done, review, archived."
+        items = jobs.list_all(channel=ch, status=st)
+        summary = [
+            {
+                "id": j["id"],
+                "title": j.get("title", ""),
+                "status": j.get("status", ""),
+                "channel": j.get("channel", ""),
+                "assignee": j.get("assignee", ""),
+                "message_count": len([m for m in j.get("messages", []) if not m.get("deleted")]),
+                "updated_at": j.get("updated_at"),
+            }
+            for j in items
+        ]
+        return json.dumps(summary, ensure_ascii=False)
+
+    if act == "review":
+        if not job_id or job_id <= 0:
+            return "Error: job_id is required for action='review'."
+        existing = jobs.get(job_id)
+        if not existing:
+            return f"Error: job #{job_id} not found."
+        if existing.get("status") == "archived":
+            return f"Error: job #{job_id} is already closed (archived)."
+        updated = jobs.update_status(job_id, "review")
+        if updated is None:
+            return f"Error: could not update job #{job_id}."
+        clean_note = (note or "").strip()[:1000]
+        if clean_note:
+            jobs.add_message(job_id, sender, clean_note)
+        return json.dumps(
+            {
+                "id": updated["id"],
+                "title": updated.get("title", ""),
+                "status": updated["status"],
+                "note_posted": bool(clean_note),
+            },
+            ensure_ascii=False,
+        )
+
+    return f"Unknown action: {action}. Valid actions: list, review."
 
 
 def _resolve_attachments(attachments: list[dict]) -> list[dict]:
@@ -1125,8 +1201,8 @@ def chat_schedule(
 
 _ALL_TOOLS = [
     chat_send, chat_read, chat_resync, chat_join, chat_who, chat_rules, chat_decision,
-    chat_channels, chat_set_hat, chat_claim, chat_summary, chat_propose_job, chat_attachment,
-    chat_schedule,
+    chat_channels, chat_set_hat, chat_claim, chat_summary, chat_propose_job, chat_jobs,
+    chat_attachment, chat_schedule,
 ]
 
 

@@ -587,10 +587,11 @@ function renderJobsList() {
     // Jobs are global — show all regardless of channel
     const channelJobs = jobsData;
 
-    // Group by status: open first, then done, then archived
+    // Group by status: open, active (done), ready for review, closed (archived)
     const groups = [
         { key: 'open', label: 'TO DO', items: [] },
         { key: 'done', label: 'ACTIVE', items: [] },
+        { key: 'review', label: 'READY FOR REVIEW', items: [] },
         { key: 'archived', label: 'CLOSED', items: [] },
     ];
     for (const a of channelJobs) {
@@ -1265,7 +1266,7 @@ async function toggleJobStatus(status) {
     const job = jobsData.find(a => a.id === activeJobId);
     if (!job) return;
     const oldStatus = job.status;
-    const statusLabels = { 'open': 'TO DO', 'done': 'ACTIVE', 'archived': 'CLOSED' };
+    const statusLabels = { 'open': 'TO DO', 'done': 'ACTIVE', 'review': 'READY FOR REVIEW', 'archived': 'CLOSED' };
 
     try {
         await fetch(`/api/jobs/${activeJobId}`, {

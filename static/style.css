@@ -1910,6 +1910,11 @@ body.channels-in-sidebar #channel-bar {
     border-bottom-color: var(--success-soft);
 }
 
+.jobs-group-header.review {
+    color: var(--warning);
+    border-bottom-color: rgba(251, 191, 36, 0.28);
+}
+
 .rules-group-header.archived,
 .jobs-group-header.archived {
     color: rgba(239, 68, 68, 0.5);
@@ -2016,6 +2021,7 @@ body.channels-in-sidebar #channel-bar {
 .job-status-dot.open { background: var(--text-dim); }
 .rule-status-dot.active,
 .job-status-dot.done { background: var(--success); }
+.job-status-dot.review { background: var(--warning); }
 .rule-status-dot.archived,
 .job-status-dot.archived { background: var(--text-dim); opacity: 0.4; }
 

@@ -57,6 +57,25 @@ class JobStoreTests(unittest.TestCase):
         self.assertEqual(same_status["sort_order"], 2)
         self.assertIsNone(self.store.update_status(a["id"], "not-a-status"))
 
+    def test_review_status_transitions_and_reorder(self):
+        a = self.store.create("A", "job", "general", "ben")
+        b = self.store.create("B", "job", "general", "ben")
+
+        rev_a = self.store.update_status(a["id"], "review")
+        rev_b = self.store.update_status(b["id"], "review")
+        self.assertEqual(rev_a["status"], "review")
+        self.assertEqual(rev_a["sort_order"], 1)
+        self.assertEqual(rev_b["sort_order"], 2)
+        self.assertEqual(len(self.store.list_all(status="review")), 2)
+
+        self.store.reorder("review", [b["id"], a["id"]])
+        review_jobs = sorted(
+            self.store.list_all(status="review"),
+            key=lambda x: int(x.get("sort_order", 0) or 0),
+            reverse=True,
+        )
+        self.assertEqual([j["id"] for j in review_jobs], [b["id"], a["id"]])
+
     def test_reorder_uses_explicit_order_and_appends_others(self):
         j1 = self.store.create("One", "job", "general", "ben")
         j2 = self.store.create("Two", "job", "general", "ben")

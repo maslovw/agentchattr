@@ -503,6 +503,11 @@ body.archive-no-select * {
     color: var(--success);
 }
 
+.job-toggle.active.review {
+    background: rgba(251, 191, 36, 0.16);
+    color: var(--warning);
+}
+
 .job-toggle.active.archived {
     background: rgba(239, 68, 68, 0.15);
     color: var(--danger);

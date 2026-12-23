@@ -7,6 +7,9 @@ import uuid
 from pathlib import Path
 
 
+VALID_STATUSES = ("open", "done", "review", "archived")
+
+
 class JobStore:
     def __init__(self, path: str):
         self._path = Path(path)
@@ -141,8 +144,8 @@ class JobStore:
         return a
 
     def update_status(self, job_id: int, status: str) -> dict | None:
-        """Update job status. Valid: open, done, archived."""
-        if status not in ("open", "done", "archived"):
+        """Update job status. Valid: open, done, review, archived."""
+        if status not in VALID_STATUSES:
             return None
         with self._lock:
             for a in self._jobs:
@@ -285,7 +288,7 @@ class JobStore:
 
     def reorder(self, status: str, ordered_ids: list[int]) -> list[dict]:
         """Reorder jobs within a status group by explicit id order (top to bottom)."""
-        if status not in ("open", "done", "archived"):
+        if status not in VALID_STATUSES:
             return []
         with self._lock:
             self._ensure_sort_orders_locked()

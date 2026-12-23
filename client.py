@@ -895,7 +895,11 @@ def run_agy(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
         return 1
 
     state_dir = ROOT / "data" / "client" / me["name"]
-    _configure_agy_mcp(me["mcp_url"], api.token)
+    mcp_override = os.environ.get("AGENTCHATTR_AGY_MCP_CONFIG", "").strip()
+    if mcp_override:
+        _configure_agy_mcp(me["mcp_url"], api.token, config_path=Path(mcp_override).expanduser())
+    else:
+        _configure_agy_mcp(me["mcp_url"], api.token)
     settings_path = _write_agy_settings(state_dir)
 
     cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json"]

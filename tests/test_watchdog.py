@@ -35,6 +35,12 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(read_screen(screen), ("limit", "Dec 27 9:15 AM"))
         self.assertEqual(read_screen(screen.replace("Dec 27th, 2026 ", "")), ("limit", "9:15 AM"))
 
+    def test_old_limit_while_working_again(self):
+        old = "■ You’ve hit your usage limit. Upgrade to Pro, or try again\nat Dec 27th, 2026 9:15 AM.\n› read #general\n"
+        self.assertEqual(read_screen(old + "Working (5s • esc to interrupt)\n› Ask Codex to do anything\n"), ("", ""))
+        # The other way round it is a new limit.
+        self.assertEqual(read_screen("Working (5s • esc to interrupt)\n" + old)[0], "limit")
+
     def test_open_question(self):
         screen = ("Session paused — safeguards flagged this message.\n❯ 1. Switch model\n  2. Stop\n"
                   "enter to confirm · esc to cancel\n")

@@ -76,6 +76,8 @@ def read_screen(screen: str, now: float | None = None) -> tuple[str, str]:
     if any(_CHOICE.match(l) for l in lines) and _DIALOG.search(" ".join(l.strip(_BULLETS) for l in lines)):
         return "question", ""
     for i in range(len(lines) - 1, -1, -1):
+        if "esc to interrupt" in lines[i]:
+            break  # Working again: a limit or error further up is an old one.
         # Narrow windows wrap the message, so look at this line and the next few together.
         text = " ".join(l.strip(_BULLETS) for l in lines[i:i + 5])
         if _LIMIT.match(text):

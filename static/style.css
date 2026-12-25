@@ -260,6 +260,22 @@ header h1 {
     transition: background 0.3s;
 }
 
+.status-pill.elsewhere { display: none; }
+
+.status-more {
+    flex-shrink: 0;
+    padding: 4px 10px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-xl);
+    background: transparent;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+/* One of the others does not react */
+#agent-status:has(.elsewhere.stuck) .status-more { border-color: #ef4444; color: #fca5a5; }
+
 .status-pill.available .status-dot { background: var(--online); }
 .status-pill.offline .status-dot { background: #555; }
 

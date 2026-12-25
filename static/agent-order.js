@@ -37,7 +37,7 @@
 
     function mark() {
         clearMarks();
-        const others = [...drag.bar.children].filter(el => el !== drag.el && el.dataset.agent);
+        const others = [...drag.bar.children].filter(el => el !== drag.el && el.dataset.agent && el.offsetParent);  // not the hidden ones
         const next = others.find(el => { const r = el.getBoundingClientRect(); return drag.x < r.left + r.width / 2; });
         const over = next || others[others.length - 1];
         if (!over) return;

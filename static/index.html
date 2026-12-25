@@ -250,7 +250,7 @@
                             <button class="job-reply-target-clear hidden" id="job-reply-target-clear" type="button" onclick="clearJobReplyTarget(event)" title="Clear reply target" aria-label="Clear reply target">&times;</button>
                         </div>
                         <div class="job-input-row">
-                            <textarea id="jobs-conv-input-text" placeholder="Message..." rows="1"></textarea>
+                            <textarea id="jobs-conv-input-text" enterkeyhint="enter" placeholder="Message..." rows="1"></textarea>
                             <button id="job-send" onclick="sendJobMessage()">Send</button>
                         </div>
                     </div>
@@ -300,7 +300,7 @@
                         <polygon points="5 3 19 12 5 21 5 3"/>
                     </svg>
                 </button>
-                <textarea id="input"
+                <textarea id="input" enterkeyhint="enter"
                     placeholder="Type a message... (use @name to mention agents)"
                     rows="1"
                     autofocus></textarea>

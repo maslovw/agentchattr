@@ -93,7 +93,42 @@ function markChannelPeople() {
     for (const btn of document.querySelectorAll('.mention-toggle')) {
         btn.classList.toggle('in-channel', !!people && people.has(btn.dataset.agent.toLowerCase()));
     }
+    showChannelPills();
 }
+
+// The line at the top shows the agents of this channel: its members, or in an open channel
+// whoever has talked or been tagged there lately. "+3" shows the others as well.
+let _allPillsIn = '';  // the channel where "+3" was tapped
+
+function showChannelPills() {
+    const bar = document.getElementById('agent-status');
+    const members = roomMembers(activeChannel);
+    const people = _channelPeople[activeChannel];
+    const pills = [...bar.querySelectorAll('.status-pill')];
+    const others = pills.filter(p => !p.classList.contains('pending') && !(members.length
+        ? isRoomMember(p.dataset.agent, members) : people?.has(p.dataset.agent.toLowerCase())));
+    const nobody = others.length === pills.length;  // a new channel: better all than an empty line
+    const all = _allPillsIn === activeChannel;
+    for (const p of pills) p.classList.toggle('elsewhere', !nobody && !all && others.includes(p));
+    let more = bar.querySelector('.status-more');
+    if (nobody || !others.length) { more?.remove(); return; }
+    if (!more) {
+        more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'status-more';
+        more.onclick = () => { _allPillsIn = _allPillsIn === activeChannel ? '' : activeChannel; showChannelPills(); };
+        bar.appendChild(more);
+    }
+    more.textContent = all ? 'Less' : `+${others.length}`;
+    more.title = all ? 'Only the agents in this channel' : `Not in #${activeChannel}: ${others.map(p => p.dataset.agent).join(', ')}`;
+}
+
+// On a phone Enter is a new line and the Send button sends. Ctrl or Cmd with Enter always sends.
+const touchKeyboard = window.matchMedia('(hover: none) and (pointer: coarse)');
+function enterSends(e) {
+    return e.key === 'Enter' && !e.shiftKey && (e.ctrlKey || e.metaKey || !touchKeyboard.matches);
+}
+window.enterSends = enterSends;
 
 // Channels with nothing saved yet start from the last message you tagged agents in.
 function adoptHistoryMentions() {
@@ -1409,7 +1444,8 @@ function reorderAgents() {
     for (const id of ['agent-status', 'mention-toggles']) {
         const bar = document.getElementById(id);
         const scroll = bar.scrollLeft;
-        bar.append(...[...bar.children].sort((a, b) => names.indexOf(a.dataset.agent) - names.indexOf(b.dataset.agent)));
+        const place = el => el.dataset.agent ? names.indexOf(el.dataset.agent) : names.length;  // "+3" and Members stay last
+        bar.append(...[...bar.children].sort((a, b) => place(a) - place(b)));
         bar.scrollLeft = scroll;
     }
     buildSoundSettings();
@@ -1615,6 +1651,7 @@ function buildStatusPills() {
         });
         container.appendChild(pill);
     }
+    showChannelPills();
 }
 
 // --- Role presets (shared by pill popover + bubble picker) ---
@@ -2792,7 +2829,7 @@ function setupInput() {
                 items.forEach((el, i) => el.classList.toggle('active', i === mentionMenuIndex));
                 return;
             }
-            if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+            if (e.key === 'Tab' || enterSends(e)) {
                 e.preventDefault();
                 const active = items[mentionMenuIndex];
                 if (active) {
@@ -2821,7 +2858,7 @@ function setupInput() {
                 items.forEach((el, i) => el.classList.toggle('active', i === slashMenuIndex));
                 return;
             }
-            if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+            if (e.key === 'Tab' || enterSends(e)) {
                 e.preventDefault();
                 const active = items[slashMenuIndex];
                 if (active) selectSlashCommand(active.querySelector('.slash-cmd').textContent);
@@ -2834,7 +2871,7 @@ function setupInput() {
                 return;
             }
         }
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (enterSends(e)) {
             e.preventDefault();
             sendMessage();
         }

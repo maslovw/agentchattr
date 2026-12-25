@@ -203,7 +203,7 @@ function setupJobsInput() {
     const input = document.getElementById('jobs-conv-input-text');
     if (!input) return;
     input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !jobMentionVisible) {
+        if (window.enterSends(e) && !jobMentionVisible) {
             e.preventDefault();
             sendJobMessage();
             return;
@@ -1993,7 +1993,7 @@ function setupJobMentions() {
                 items.forEach((el, i) => el.classList.toggle('active', i === jobMentionIndex));
                 return;
             }
-            if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+            if (e.key === 'Tab' || window.enterSends(e)) {
                 e.preventDefault();
                 const active = items[jobMentionIndex];
                 if (active) selectJobMention(active.dataset.name);

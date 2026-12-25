@@ -810,7 +810,7 @@ function requestDraftChanges(draftId, proposedBy, msgId) {
     const ta = inputRow.querySelector('textarea');
     ta.focus();
     ta.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if (window.enterSends(e)) {
             e.preventDefault();
             submitDraftChanges(draftId, proposedBy, msgId);
         }

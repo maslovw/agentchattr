@@ -273,15 +273,15 @@
 
         <footer>
             <div id="schedules-bar" class="hidden">
-                <div class="schedules-bar-summary">
+                <button type="button" class="schedules-bar-summary" aria-expanded="false" onclick="toggleSchedulesExpand()">
                     <svg class="schedules-icon" width="14" height="14" viewBox="0 0 16 16" fill="none">
                         <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.2"/>
                         <path d="M8 4v4.5l3 1.5" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     <span class="schedules-count" id="schedules-count"></span>
                     <span class="schedules-next" id="schedules-next"></span>
-                    <a class="schedules-see-all" onclick="toggleSchedulesExpand()">See all</a>
-                </div>
+                    <svg class="schedules-arrow" width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4 10l4-4 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </button>
                 <div class="schedules-bar-list hidden" id="schedules-list"></div>
             </div>
             <div id="mention-toggles-row">

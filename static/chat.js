@@ -3537,6 +3537,7 @@ window._onChannelSwitchMentions = function(oldChannel, newChannel) {
     activeMentions = new Set(_channelMentions[newChannel] || []);
     // Reflect the swapped state on the toggle buttons
     buildMentionToggles();  // the new room may have a different member list (also calls markChannelPeople)
+    renderSchedulesBar();  // this channel's timers come first
     if (typeof updateSchedulePopoverState === 'function') updateSchedulePopoverState();
 };
 
@@ -4016,124 +4017,143 @@ function handleScheduleEvent(action, schedule) {
     renderSchedulesBar();
 }
 
+const _openTimers = new Set();  // ids whose whole text is shown
+let _timerToDelete = '';  // the bin was tapped once; the second tap deletes
+let _timerToDeleteTimeout = null;
+
+const TIMER_ICONS = {
+    pause: '<rect x="4" y="3" width="3" height="10" rx="0.5" fill="currentColor"/><rect x="9" y="3" width="3" height="10" rx="0.5" fill="currentColor"/>',
+    resume: '<path d="M5 3l8 5-8 5V3z" fill="currentColor"/>',
+    bin: '<path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
+};
+
+function timerButton(cls, icon, title, onclick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `timer-btn ${cls}`;
+    btn.innerHTML = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none">${TIMER_ICONS[icon]}</svg>`;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    btn.onclick = onclick;
+    return btn;
+}
+
+function askToDeleteTimer(id) {
+    clearTimeout(_timerToDeleteTimeout);
+    if (_timerToDelete === id) {
+        _timerToDelete = '';
+        deleteSchedule(id);
+        return;
+    }
+    _timerToDelete = id;
+    _timerToDeleteTimeout = setTimeout(() => { _timerToDelete = ''; renderSchedulesBar(); }, 4000);
+    renderSchedulesBar();
+}
+
+function timerWhen(s) {
+    const paused = s.active === false;
+    const next = !paused && !s.one_shot && s.next_run ? timeUntil(s.next_run) : '';
+    return [formatScheduleInterval(s), paused ? 'paused' : next && `next ${next}`].filter(Boolean).join(' · ');
+}
+
+// Timers by their next run, paused ones last
+function timersByTime() {
+    const due = s => s.active === false ? Infinity : s.next_run || Infinity;
+    return [...schedulesList].sort((a, b) => due(a) === due(b) ? 0 : due(a) - due(b));
+}
+
+// Only the times move on by themselves: the rows stay on the page, or a tap could be lost
+function refreshTimerTimes() {
+    const paused = schedulesList.filter(s => s.active === false).length;
+    document.getElementById('schedules-count').textContent =
+        `${schedulesList.length} timer${schedulesList.length === 1 ? '' : 's'}${paused ? `, ${paused} paused` : ''}`;
+    const first = timersByTime().find(s => s.active !== false && s.next_run * 1000 > Date.now());
+    document.getElementById('schedules-next').textContent = first
+        ? `next: ${(first.targets || []).map(t => '@' + t).join(' ')} ${timeUntil(first.next_run)}` : '';
+    for (const row of document.querySelectorAll('.timer-row')) {
+        const s = schedulesList.find(x => x.id === row.dataset.id);
+        if (s) row.querySelector('.timer-head .timer-when').textContent = timerWhen(s);
+    }
+}
+
+// One timer: who and when, below it what it is about. A tap shows the whole text.
+function timerRow(s) {
+    const paused = s.active === false;
+    const open = _openTimers.has(s.id);
+    const row = document.createElement('div');
+    row.className = `timer-row${paused ? ' paused' : ''}${open ? ' open' : ''}`;
+    row.dataset.id = s.id;
+
+    const about = document.createElement('button');
+    about.type = 'button';
+    about.className = 'timer-about';
+    about.setAttribute('aria-expanded', open);
+    about.onclick = () => {
+        if (!_openTimers.delete(s.id)) _openTimers.add(s.id);
+        renderSchedulesBar();
+    };
+    const head = document.createElement('span');
+    head.className = 'timer-head';
+    for (const t of s.targets || []) {
+        const who = document.createElement('span');
+        who.className = 'timer-who';
+        who.style.color = getColor(t);
+        who.textContent = `@${t}`;
+        head.append(who);
+    }
+    const when = document.createElement('span');
+    when.className = 'timer-when';
+    when.textContent = timerWhen(s);
+    head.append(when);
+    const text = document.createElement('span');
+    text.className = 'timer-text';
+    text.textContent = (s.prompt || '').replace(/^(@[\w-]+\s+)+/, '');
+    about.append(head, text);
+    if (open && s.created_by) {
+        const by = document.createElement('span');
+        by.className = 'timer-when';
+        by.textContent = `Set by ${s.created_by} in #${s.channel || 'general'}`;
+        about.append(by);
+    }
+
+    const asking = _timerToDelete === s.id;
+    const bin = timerButton('timer-delete', 'bin', asking ? 'Tap again to delete' : 'Delete', () => askToDeleteTimer(s.id));
+    if (asking) { bin.classList.add('asking'); bin.textContent = 'Delete?'; }
+    row.append(about, timerButton('timer-toggle', paused ? 'resume' : 'pause', paused ? 'Resume' : 'Pause', () => toggleSchedule(s.id)), bin);
+    return row;
+}
+
 function renderSchedulesBar() {
     const bar = document.getElementById('schedules-bar');
     if (!bar) return;
-
-    const active = schedulesList.filter(s => s.active !== false);
-    if (schedulesList.length === 0) {
-        bar.classList.add('hidden');
+    const list = document.getElementById('schedules-list');
+    bar.classList.toggle('hidden', !schedulesList.length);
+    if (!schedulesList.length) {
         bar.classList.remove('expanded');
-        document.getElementById('schedules-list')?.classList.add('hidden');
+        list.classList.add('hidden');
         repositionScrollAnchor();
         return;
     }
 
-    bar.classList.remove('hidden');
-
-    // Summary line -- Slack-style: describe the next firing
-    const countEl = document.getElementById('schedules-count');
-    const nextEl = document.getElementById('schedules-next');
-
-    // Clean up inline controls from previous render
-    const summaryDiv = bar.querySelector('.schedules-bar-summary');
-    summaryDiv.querySelector('.schedule-toggle-inline')?.remove();
-    summaryDiv.querySelector('.schedule-delete-inline')?.remove();
-
-    if (schedulesList.length === 1) {
-        const s = schedulesList[0];
-        const isPaused = s.active === false;
-        const targetStr = (s.targets || []).map(t => '@' + t).join(', ');
-        countEl.textContent = `${targetStr} "${s.prompt}"` + (isPaused ? ' (paused)' : '');
-        const nextStr = (!isPaused && s.next_run) ? formatScheduleTime(s.next_run) : '';
-        nextEl.textContent = nextStr
-            ? formatScheduleInterval(s) + ' -- next in ' + nextStr
-            : formatScheduleInterval(s);
-    } else if (active.length > 0) {
-        const paused = schedulesList.length - active.length;
-        const parts = [`${active.length} active`];
-        if (paused > 0) parts.push(`${paused} paused`);
-        countEl.textContent = parts.join(', ');
-        const futureRuns = active.filter(s => s.next_run && s.next_run * 1000 > Date.now()).map(s => s.next_run);
-        const nextTimeStr = futureRuns.length > 0 ? formatScheduleTime(Math.min(...futureRuns)) : '';
-        nextEl.textContent = nextTimeStr ? 'next in ' + nextTimeStr : '';
-    } else {
-        const paused = schedulesList.length;
-        countEl.textContent = `${paused} paused schedule${paused !== 1 ? 's' : ''}`;
-        nextEl.textContent = '';
-    }
-
-    // Inline pause + trash when only 1 schedule; hide "See all" link
-    const seeAllLink = summaryDiv.querySelector('.schedules-see-all');
-    if (schedulesList.length === 1) {
-        const s = schedulesList[0];
-        const isPaused = s.active === false;
-
-        const pauseBtn = document.createElement('button');
-        pauseBtn.className = 'schedule-toggle-inline' + (isPaused ? ' paused' : '');
-        pauseBtn.innerHTML = isPaused
-            ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M5 3l8 5-8 5V3z" fill="currentColor"/></svg>'
-            : '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="4" y="3" width="3" height="10" rx="0.5" fill="currentColor"/><rect x="9" y="3" width="3" height="10" rx="0.5" fill="currentColor"/></svg>';
-        pauseBtn.title = isPaused ? 'Resume' : 'Pause';
-        pauseBtn.onclick = () => toggleSchedule(s.id);
-
-        const trashBtn = document.createElement('button');
-        trashBtn.className = 'schedule-delete-inline';
-        trashBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        trashBtn.title = 'Delete';
-        trashBtn.onclick = () => deleteSchedule(s.id);
-
-        summaryDiv.append(pauseBtn, trashBtn);
-        if (seeAllLink) seeAllLink.style.display = 'none';
-        // Collapse expanded list — summary has everything
-        bar.classList.remove('expanded');
-        document.getElementById('schedules-list')?.classList.add('hidden');
-        if (seeAllLink) seeAllLink.textContent = 'See all';
-    } else {
-        if (seeAllLink) seeAllLink.style.display = '';
-    }
+    refreshTimerTimes();
 
     // Adjust scroll-anchor so it sits above the footer
     repositionScrollAnchor();
 
-    // Expanded list
-    const list = document.getElementById('schedules-list');
+    // This channel's timers first, the next one on top, paused ones last
+    const scroll = list.scrollTop;
     list.innerHTML = '';
-    for (const s of schedulesList) {
-        const row = document.createElement('div');
-        row.className = 'schedule-row' + (s.active === false ? ' paused' : '');
-        if (s.created_by) {
-            row.title = `Created by ${s.created_by} (#${s.channel || 'general'})`;
-        }
-
-        const targets = document.createElement('span');
-        targets.className = 'schedule-targets';
-        targets.textContent = (s.targets || []).map(t => '@' + t).join(' ');
-
-        const prompt = document.createElement('span');
-        prompt.className = 'schedule-prompt';
-        prompt.textContent = s.prompt || '';
-        prompt.title = s.prompt || '';
-
-        const interval = document.createElement('span');
-        interval.className = 'schedule-interval';
-        interval.textContent = formatScheduleInterval(s);
-
-        const toggleBtn = document.createElement('button');
-        toggleBtn.className = 'schedule-toggle';
-        toggleBtn.textContent = s.active === false ? '▶' : '⏸';
-        toggleBtn.title = s.active === false ? 'Resume' : 'Pause';
-        toggleBtn.onclick = () => toggleSchedule(s.id);
-
-        const deleteBtn = document.createElement('button');
-        deleteBtn.className = 'schedule-delete';
-        deleteBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-        deleteBtn.title = 'Delete';
-        deleteBtn.onclick = () => deleteSchedule(s.id);
-
-        row.append(targets, prompt, interval, toggleBtn, deleteBtn);
-        list.appendChild(row);
+    const byTime = timersByTime();
+    const here = byTime.filter(s => (s.channel || 'general') === activeChannel);
+    const elsewhere = byTime.filter(s => !here.includes(s));
+    for (const [title, group] of [[`#${activeChannel}`, here], ['Other channels', elsewhere]]) {
+        if (!group.length) continue;
+        const h = document.createElement('div');
+        h.className = 'timer-group';
+        h.textContent = `${title} (${group.length})`;
+        list.append(h, ...group.map(timerRow));
     }
+    list.scrollTop = scroll;
 }
 
 function formatScheduleTime(ts) {
@@ -4149,6 +4169,12 @@ function formatScheduleTime(ts) {
         return m > 0 ? `${h}h ${m}m` : `${h}h`;
     }
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// "in 12m", or "on 27 Dec" when it is more than a day away
+function timeUntil(ts) {
+    const t = formatScheduleTime(ts);
+    return t && `${ts * 1000 - Date.now() < 86400000 ? 'in' : 'on'} ${t}`;
 }
 
 function formatOneShotWhen(ts) {
@@ -4176,12 +4202,10 @@ function formatScheduleInterval(s) {
 
 function toggleSchedulesExpand() {
     const bar = document.getElementById('schedules-bar');
-    const list = document.getElementById('schedules-list');
-    if (!bar || !list) return;
     const expanded = bar.classList.toggle('expanded');
-    list.classList.toggle('hidden', !expanded);
-    const link = bar.querySelector('.schedules-see-all');
-    if (link) link.textContent = expanded ? 'Hide' : 'See all';
+    document.getElementById('schedules-list').classList.toggle('hidden', !expanded);
+    bar.querySelector('.schedules-bar-summary').setAttribute('aria-expanded', expanded);
+    renderSchedulesBar();
 }
 
 async function toggleSchedule(id) {
@@ -4566,9 +4590,9 @@ document.addEventListener('click', (e) => {
     }
 });
 
-// Refresh "next: Xm" countdowns every 30s
+// Refresh the "in 12m" of the timers
 setInterval(() => {
-    if (schedulesList.length > 0) renderSchedulesBar();
+    if (schedulesList.length > 0) refreshTimerTimes();
 }, 10000);
 
 // --- Decision card resolve (with fade animation) ---

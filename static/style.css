@@ -3256,35 +3256,44 @@ footer {
     display: none;
 }
 
-.mention-toggle {
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    border-radius: 14px;
+/* Not selected: plain grey, whatever the agent is doing. Selected: filled, with a tick. Nothing in between. */
+.mention-toggle,
+#mention-none {
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
     color: var(--text-dim);
-    padding: 3px 12px;
+    padding: 5px 12px;
     font-family: inherit;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
-    transition: all 0.2s;
+    user-select: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
 }
 
-/* Agents who have talked in this channel lately, or been tagged there */
-.mention-toggle.in-channel {
-    background: color-mix(in srgb, var(--text) 14%, transparent);
-    border-color: var(--border-strong);
-    color: var(--text);
-}
-
-.mention-toggle:hover {
-    border-color: var(--agent-color, var(--accent));
-    color: var(--agent-color, var(--accent));
-}
+/* Agents who have talked in this channel lately, or been tagged there: only the name is brighter */
+.mention-toggle.in-channel { color: var(--text); }
 
 .mention-toggle.active {
-    background: color-mix(in srgb, var(--agent-color, var(--accent)) 20%, transparent);
+    background: var(--agent-color, var(--accent));
     border-color: var(--agent-color, var(--accent));
-    color: var(--agent-color, var(--accent));
+    color: var(--agent-ink, #10131a);
+}
+.mention-toggle.active::before { content: "✓ "; }
+
+#mention-none.active { background: color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); }
+
+.mention-toggle:focus-visible,
+#mention-none:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Only with a real mouse: on a phone the hover look stays after the tap, as if still selected */
+@media (hover: hover) {
+    .mention-toggle:not(.active):hover,
+    #mention-none:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 }
 
 /* --- Room members --- */
@@ -5055,29 +5064,43 @@ body.agent-dragging, body.agent-dragging * { cursor: grabbing !important; user-s
         padding: 8px 10px max(8px, env(safe-area-inset-bottom));
     }
 
+    /* One line to swipe, None always in reach on the left, Clear Chat at the far end */
     #mention-toggles-row {
-        margin-bottom: 6px;
-        gap: 6px;
+        margin: 0 -10px 8px;
+        padding: 0 10px;
+        gap: 8px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
     }
+    #mention-toggles-row::-webkit-scrollbar { display: none; }
 
     #mention-toggles {
-        gap: 6px;
-        -webkit-overflow-scrolling: touch;
+        flex: none;
+        overflow: visible;
+        gap: 8px;
     }
 
     .mention-toggle,
-    .room-members-btn {
-        flex-shrink: 0;
-        white-space: nowrap;
-        padding: 5px 10px;
-        font-size: 12px;
-    }
-
+    #mention-none,
+    .room-members-btn,
     #clear-chat-btn.ghost-btn {
-        width: auto !important;
-        padding: 5px 8px;
-        font-size: 11px;
+        flex-shrink: 0;
+        min-height: 44px;
+        padding: 0 14px;
+        border-radius: 22px;
+        font-size: 15px;
+        white-space: nowrap;
     }
+    #mention-none {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--bg-header);
+    }
+    #mention-none.active { background: color-mix(in srgb, var(--text) 16%, var(--bg-header)); }
+
+    #clear-chat-btn.ghost-btn { width: auto !important; }
 
     #input-row {
         gap: 6px;

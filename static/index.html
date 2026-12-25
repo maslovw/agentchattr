@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#14141f">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>agentchattr</title>
-    <link rel="stylesheet" href="/static/style.css?v=265">
+    <link rel="stylesheet" href="/static/style.css?v=266">
     <link rel="stylesheet" href="/static/sessions.css?v=223">
     <link rel="stylesheet" href="/static/jobs.css?v=225">
     <link rel="icon" href="/static/favicon.ico">
@@ -285,6 +285,7 @@
                 <div class="schedules-bar-list hidden" id="schedules-list"></div>
             </div>
             <div id="mention-toggles-row">
+                <button id="mention-none" type="button" class="active" onclick="clearMentions()">None</button>
                 <div id="mention-toggles"></div>
                 <button id="clear-chat-btn" class="ghost-btn" onclick="clearChat()" title="Clear chat in this channel">Clear Chat</button>
             </div>
@@ -413,6 +414,6 @@
     <script src="/static/mentions.js?v=1"></script>
     <script src="/static/direct-command.js?v=1"></script>
     <script src="/static/agent-order.js?v=1"></script>
-    <script src="/static/chat.js?v=284"></script>
+    <script src="/static/chat.js?v=285"></script>
 </body>
 </html>

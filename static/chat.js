@@ -100,9 +100,7 @@ function rememberChannelTags(channel, names) {
     if (!names.length) return;
     if (channel === activeChannel) {
         activeMentions = new Set(names);
-        for (const btn of document.querySelectorAll('.mention-toggle')) {
-            btn.classList.toggle('active', activeMentions.has(btn.dataset.agent));
-        }
+        showMentions();
         saveChannelMentions();
         updateSchedulePopoverState();
     } else {
@@ -117,9 +115,7 @@ function adoptHistoryMentions() {
         _channelMentions[channel] = [...names];
         if (channel === activeChannel && activeMentions.size === 0) {
             activeMentions = new Set(names);
-            for (const btn of document.querySelectorAll('.mention-toggle')) {
-                btn.classList.toggle('active', activeMentions.has(btn.dataset.agent));
-            }
+            showMentions();
         }
     }
 }
@@ -3154,16 +3150,8 @@ function startReply(msgId, event) {
     // Auto-activate mention chip for the replied-to sender, deactivate others
     const resolved = resolveAgent(sender.toLowerCase());
     if (resolved) {
-        for (const btn of document.querySelectorAll('.mention-toggle')) {
-            const agent = btn.dataset.agent;
-            if (agent === resolved) {
-                activeMentions.add(agent);
-                btn.classList.add('active');
-            } else {
-                activeMentions.delete(agent);
-                btn.classList.remove('active');
-            }
-        }
+        activeMentions = new Set([resolved]);
+        showMentions();
     }
 
     document.getElementById('input').focus();
@@ -3526,9 +3514,6 @@ window._onChannelSwitchMentions = function(oldChannel, newChannel) {
     if (oldChannel) _channelMentions[oldChannel] = [...activeMentions];
     activeMentions = new Set(_channelMentions[newChannel] || []);
     // Reflect the swapped state on the toggle buttons
-    for (const btn of document.querySelectorAll('.mention-toggle')) {
-        btn.classList.toggle('active', activeMentions.has(btn.dataset.agent));
-    }
     buildMentionToggles();  // the new room may have a different member list (also calls markChannelPeople)
     if (typeof updateSchedulePopoverState === 'function') updateSchedulePopoverState();
 };
@@ -3607,10 +3592,59 @@ function toggleRoomMembersPopover(anchor) {
     setTimeout(() => document.addEventListener('click', onDocClick), 0);
 }
 
+// Which buttons look selected, and the None button. The only place that decides this.
+function showMentions() {
+    let shown = 0;
+    for (const btn of document.querySelectorAll('.mention-toggle')) {
+        const on = activeMentions.has(btn.dataset.agent);
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', on);
+        shown += on;
+    }
+    const none = document.getElementById('mention-none');
+    if (!none) return;
+    none.classList.toggle('active', !shown);
+    none.setAttribute('aria-pressed', !shown);
+    none.textContent = shown ? `✕ None (${shown})` : 'None';
+    none.title = shown ? 'Clear the selection' : 'No agent is selected';
+}
+
+function mentionsChanged() {
+    showMentions();
+    saveChannelMentions();
+    updateSchedulePopoverState();
+    updateSlashMenu(document.getElementById('input').value);
+}
+
+function clearMentions() {
+    activeMentions = new Set();
+    mentionsChanged();
+}
+
+// Black or white text, whichever is readable on this colour
+function inkOn(color) {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color || '');
+    if (!m) return '#10131a';
+    const [r, g, b] = m.slice(1).map(h => parseInt(h, 16));
+    return 0.299 * r + 0.587 * g + 0.114 * b < 110 ? '#ffffff' : '#10131a';
+}
+
+let _mentionBarDrawn = '';
+
 function buildMentionToggles() {
     const container = document.getElementById('mention-toggles');
-    container.innerHTML = '';
     const members = roomMembers(activeChannel);
+    // Agents reconnect all the time. Buttons that stay the same must stay on the page,
+    // or a tap that is just happening is lost.
+    const wanted = JSON.stringify([activeChannel, members, Object.entries(agentConfig).map(
+        ([name, cfg]) => [name, cfg.label, cfg.state === 'pending', colorOverrides[name] || cfg.color])]);
+    if (wanted === _mentionBarDrawn && container.childElementCount) {
+        showMentions();
+        markChannelPeople();
+        return;
+    }
+    _mentionBarDrawn = wanted;
+    container.innerHTML = '';
 
     for (const [name, cfg] of Object.entries(agentConfig)) {
         if (cfg.state === 'pending') continue;  // skip pending instances
@@ -3621,21 +3655,11 @@ function buildMentionToggles() {
         btn.textContent = `@${cfg.label || name}`;
         btn.title = `@${name}`;  // Tooltip: canonical name
         btn.style.setProperty('--agent-color', colorOverrides[name] || cfg.color);
-        // Restore active state for mentions that survived the rebuild
-        if (activeMentions.has(name)) {
-            btn.classList.add('active');
-        }
+        btn.style.setProperty('--agent-ink', inkOn(colorOverrides[name] || cfg.color));
+        btn.type = 'button';
         btn.onclick = () => {
-            if (activeMentions.has(name)) {
-                activeMentions.delete(name);
-                btn.classList.remove('active');
-            } else {
-                activeMentions.add(name);
-                btn.classList.add('active');
-            }
-            saveChannelMentions();
-            updateSchedulePopoverState();
-            updateSlashMenu(document.getElementById('input').value);
+            if (!activeMentions.delete(name)) activeMentions.add(name);
+            mentionsChanged();
         };
         container.appendChild(btn);
     }
@@ -3647,6 +3671,7 @@ function buildMentionToggles() {
         : `#${activeChannel} is open to every agent. Add members to limit it.`;
     membersBtn.onclick = (e) => { e.stopPropagation(); toggleRoomMembersPopover(membersBtn); };
     container.appendChild(membersBtn);
+    showMentions();
     markChannelPeople();
 }
 

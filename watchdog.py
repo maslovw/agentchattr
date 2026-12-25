@@ -26,7 +26,7 @@ NOTICE_REPEAT = 1800      # the same trouble is not posted again within this tim
 TAIL_LINES = 16
 
 _BULLETS = " \t│┃|⎿└●■•⚠✗×*·"
-_LIMIT = re.compile(r"(you've hit your\b.{0,20}\blimit|usage limit reached|(weekly|monthly|weekly/monthly) limit exhausted"
+_LIMIT = re.compile(r"(you['’]ve hit your\b.{0,20}\blimit|usage limit reached|(weekly|monthly|weekly/monthly) limit exhausted"
                     r"|(error: ?)?429\b)", re.I)
 _LOGIN = re.compile(r"(please run /login|invalid api key|not logged in|please log ?in)", re.I)
 _ERROR = re.compile(r"(api error\b|stream disconnected)", re.I)
@@ -35,6 +35,7 @@ _CHOICE = re.compile(r"\s*[│┃|]?\s*[❯›>▶]\s*\d+[.)]\s+\S")
 _DIALOG = re.compile(r"\besc to (cancel|exit|reject)|\b(enter|return) to (confirm|select|continue|submit)", re.I)
 _TYPED = re.compile(r"\s*[│┃|]?\s*[❯›>]\s*use mcp to read\b", re.I)
 _RESET_ISO = re.compile(r"reset at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
+_RESET_CODEX = re.compile(r"try again\s+at (?:([A-Z][a-z]{2} \d{1,2})(?:st|nd|rd|th)?, \d{4} )?(\d{1,2}:\d\d [AP]M)")
 _RESET = re.compile(r"resets? (?:at |on )?((?:[A-Z][a-z]{2} \d{1,2},? (?:at )?)?\d{1,2}(?::\d\d)? ?[ap]m|\d{1,2}:\d\d)\b")
 
 REASONS = {
@@ -58,6 +59,9 @@ def _reset_time(text: str, now: float) -> str:
         local = when.astimezone()
         same_day = local.date() == datetime.fromtimestamp(now).date()
         return local.strftime("%H:%M" if same_day else "%d %b %H:%M")
+    m = _RESET_CODEX.search(text)
+    if m:
+        return " ".join(filter(None, m.groups()))
     m = _RESET.search(text)
     return m.group(1) if m else ""
 

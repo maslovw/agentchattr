@@ -27,6 +27,14 @@ class ScreenTests(unittest.TestCase):
                      "Weekly/Monthly Limit Exhausted. Your limit will reset at 2026-12-25 00:53:11"):
             self.assertEqual(read_screen(text + PROMPT)[0], "limit")
 
+    def test_codex_limit(self):
+        # Real wording, curly apostrophe included, wrapped as in an 80-column window.
+        screen = ("■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro),\n"
+                  "visit https://chatgpt.com/settings/usage to purchase more credits or try again\n"
+                  "at Dec 27th, 2026 9:15 AM.\n\n› Ask Codex to do anything\n")
+        self.assertEqual(read_screen(screen), ("limit", "Dec 27 9:15 AM"))
+        self.assertEqual(read_screen(screen.replace("Dec 27th, 2026 ", "")), ("limit", "9:15 AM"))
+
     def test_open_question(self):
         screen = ("Session paused — safeguards flagged this message.\n❯ 1. Switch model\n  2. Stop\n"
                   "enter to confirm · esc to cancel\n")

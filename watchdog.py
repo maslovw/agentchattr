@@ -31,6 +31,8 @@ _LIMIT = re.compile(r"(you've hit your\b.{0,20}\blimit|usage limit reached|(week
 _LOGIN = re.compile(r"(please run /login|invalid api key|not logged in|please log ?in)", re.I)
 _ERROR = re.compile(r"(api error\b|stream disconnected)", re.I)
 _CHOICE = re.compile(r"\s*[│┃|]?\s*[❯›>▶]\s*\d+[.)]\s+\S")
+# A person's own message can start with "1." too; only a dialog says how to answer it.
+_DIALOG = re.compile(r"\besc to (cancel|exit|reject)|\b(enter|return) to (confirm|select|continue|submit)", re.I)
 _TYPED = re.compile(r"\s*[│┃|]?\s*[❯›>]\s*use mcp to read\b", re.I)
 _RESET_ISO = re.compile(r"reset at (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
 _RESET = re.compile(r"resets? (?:at |on )?((?:[A-Z][a-z]{2} \d{1,2},? (?:at )?)?\d{1,2}(?::\d\d)? ?[ap]m|\d{1,2}:\d\d)\b")
@@ -67,7 +69,7 @@ def read_screen(screen: str, now: float | None = None) -> tuple[str, str]:
     limits in the middle of a sentence is not taken for one that hit them.
     """
     lines = [l for l in screen.splitlines() if l.strip()][-TAIL_LINES:]
-    if any(_CHOICE.match(l) for l in lines):
+    if any(_CHOICE.match(l) for l in lines) and _DIALOG.search(" ".join(l.strip(_BULLETS) for l in lines)):
         return "question", ""
     for i in range(len(lines) - 1, -1, -1):
         # Narrow windows wrap the message, so look at this line and the next few together.

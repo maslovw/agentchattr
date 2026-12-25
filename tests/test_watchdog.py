@@ -32,6 +32,13 @@ class ScreenTests(unittest.TestCase):
                   "enter to confirm · esc to cancel\n")
         self.assertEqual(read_screen(screen)[0], "question")
 
+    def test_permission_question(self):
+        screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No\n\n Esc to cancel · Tab to amend\n"
+        self.assertEqual(read_screen(screen)[0], "question")
+
+    def test_numbered_message_from_a_person_is_no_dialog(self):
+        self.assertEqual(read_screen("❯ 1. The token is saved\n  2. No and no\n\n● Thanks." + PROMPT), ("", ""))
+
     def test_harmless_screens(self):
         for text in ("pi told me: You've hit your 5-hour limit, so I waited.", "⚠ weekly limit: only 5% left · /status",
                      "1. first point\n2. second point", "All tests passed."):

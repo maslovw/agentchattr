@@ -1215,6 +1215,7 @@ main#timeline {
 
 /* --- Todos panel --- */
 
+#inbox-panel,
 #pins-panel {
     background: var(--bg-header);
     border-bottom: 1px solid var(--border);
@@ -1225,6 +1226,7 @@ main#timeline {
     transition: max-height 0.25s ease, opacity 0.2s ease;
 }
 
+#inbox-panel.hidden,
 #pins-panel.hidden {
     max-height: 0;
     opacity: 0;
@@ -1232,6 +1234,53 @@ main#timeline {
     pointer-events: none;
     overflow: hidden;
 }
+
+/* --- Messages for you --- */
+#inbox-toggle { position: relative; }
+#inbox-panel { max-height: 60vh; overscroll-behavior: contain; }
+
+.inbox-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border);
+}
+.inbox-header button,
+.inbox-actions button {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+    background: transparent;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+.inbox-header button.active { background: color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); }
+.inbox-header button:disabled { opacity: 0.4; cursor: default; }
+#inbox-read-all { margin-left: auto; }
+
+.inbox-empty { padding: 20px 16px; color: var(--text-dim); font-size: 13px; }
+
+.inbox-item { padding: 10px 14px 10px 11px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; cursor: pointer; }
+.inbox-item.unread { border-left-color: var(--accent); }
+.inbox-item:not(.unread) { opacity: 0.75; }
+.inbox-item.open { opacity: 1; cursor: auto; }
+.inbox-head { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; color: var(--text-dim); }
+.inbox-head .who { font-weight: 600; }
+.inbox-quote { margin-top: 3px; font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-text { margin-top: 3px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; max-height: 4.5em; overflow: hidden; }
+.inbox-item.open .inbox-text { max-height: none; }
+.inbox-text > :first-child { margin-top: 0; }
+.inbox-text pre { overflow-x: auto; }
+.inbox-actions { display: flex; gap: 6px; margin-top: 8px; }
 
 .pins-header {
     display: flex;
@@ -3936,6 +3985,35 @@ a.file-attachment:hover { border-color: var(--accent); }
 }
 .timer-row.paused .timer-toggle { color: var(--warning); }
 .timer-delete.asking { color: var(--danger); font-weight: 600; }
+.timer-edit { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; font-size: 13px; }
+.timer-edit textarea,
+.timer-edit input,
+.timer-edit select {
+    padding: 6px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg-input);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+}
+.timer-edit textarea { width: 100%; min-height: 110px; max-height: 28vh; resize: vertical; line-height: 1.4; }
+.timer-edit-time, .timer-edit-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.timer-edit-time input[type="number"] { width: 72px; }
+.timer-edit-end { justify-content: flex-end; }
+.timer-edit-error { flex: 1; color: var(--danger); font-size: 12px; }
+.timer-edit-end button {
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 17px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+.timer-edit-end .save { background: var(--accent); border-color: var(--accent); color: #fff; }
 @media (hover: hover) {
     .timer-btn:hover { color: var(--text); }
     .timer-delete:hover { color: var(--danger); }
@@ -4929,6 +5007,13 @@ body.agent-dragging, body.agent-dragging * { cursor: grabbing !important; user-s
         height: 1px;
     }
 
+    #inbox-panel { max-height: 75dvh; }
+
+    #inbox-panel,
+    #pins-panel {
+        -webkit-overflow-scrolling: touch;
+    }
+
     #pins-panel {
         max-height: 55dvh;
         -webkit-overflow-scrolling: touch;
@@ -5147,6 +5232,8 @@ body.agent-dragging, body.agent-dragging * { cursor: grabbing !important; user-s
     .schedules-bar-summary { min-height: 36px; }
     .timer-btn { min-width: 40px; height: 44px; }
     .timer-text { font-size: 14px; }
+    /* Below 16px an iPhone zooms the page in */
+    .timer-edit textarea, .timer-edit input, .timer-edit select { font-size: 16px; }
 
     /* Popovers & autocomplete clamped inside viewport */
     .schedule-popover {

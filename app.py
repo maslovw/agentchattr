@@ -16,6 +16,7 @@ from fastapi.requests import HTTPConnection, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from inbox import Inbox
 from store import MessageStore
 from rules import RuleStore
 from summaries import SummaryStore
@@ -35,6 +36,7 @@ app = FastAPI(title="agentchattr")
 
 # --- globals (set by configure()) ---
 store: MessageStore | None = None
+inbox: Inbox | None = None
 rules: RuleStore | None = None
 summaries: SummaryStore | None = None
 jobs: JobStore | None = None
@@ -371,7 +373,7 @@ def _install_security_middleware(token: str, cfg: dict):
 
 
 def configure(cfg: dict, session_token: str = ""):
-    global store, rules, summaries, jobs, schedules, router, agents, registry, session_store, session_engine, config
+    global store, inbox, rules, summaries, jobs, schedules, router, agents, registry, session_store, session_engine, config
     global tokens, remote_outbox
     config = cfg
     # --- Security: store the session token and install middleware ---
@@ -390,6 +392,7 @@ def configure(cfg: dict, session_token: str = ""):
     # Initialize store upload dir from config
     raw_upload_dir = cfg.get("images", {}).get("upload_dir", "./uploads")
     store.upload_dir = Path(raw_upload_dir)
+    inbox = Inbox(str(Path(data_dir) / "inbox.json"), store)
     
     # Rules store — migrates from legacy decisions.json automatically
     rules_path = Path(data_dir) / "rules.json"
@@ -1848,6 +1851,30 @@ async def get_messages(since_id: int = 0, limit: int = 50, channel: str = "", be
     return store.get_recent(limit, channel=ch)
 
 
+def _person(request: Request) -> str:
+    token = request.headers.get("x-session-token") or request.query_params.get("token") or ""
+    return human_for_token(token) or room_settings.get("username", "user")
+
+
+@app.get("/api/inbox")
+async def get_inbox(request: Request, all: bool = False):
+    """Messages that tag this person or reply to them, newest first: the unread ones, or the newest 100."""
+    msgs = inbox.messages(_person(request))[::-1]
+    unread = [m for m in msgs if m["unread"]]
+    return {"unread": len(unread), "messages": store.with_reply_quotes(msgs[:100] if all else unread)}
+
+
+@app.post("/api/inbox/read")
+async def mark_inbox_read(request: Request):
+    body = await request.json()
+    ids = body.get("ids") if isinstance(body, dict) else None
+    if not isinstance(ids, list) or not all(type(i) is int for i in ids):
+        return JSONResponse({"error": "ids must be a list of message ids"}, status_code=400)
+    inbox.mark_read(_person(request), ids)
+    await _broadcast(json.dumps({"type": "inbox"}))  # the other open pages show it as well
+    return {"ok": True}
+
+
 @app.post("/api/send")
 async def api_send(request: Request):
     """REST endpoint for API agents to send messages without WebSocket.
@@ -1956,6 +1983,28 @@ async def delete_schedule(schedule_id: str):
     if not removed:
         return JSONResponse({"error": "not found"}, status_code=404)
     return JSONResponse({"ok": True})
+
+
+@app.patch("/api/schedules/{schedule_id}")
+async def edit_schedule(schedule_id: str, request: Request):
+    """New text and time: "spec" for a repeating one ("every 30m", "daily at 09:00"), "send_at" for a single one."""
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("prompt"), str):
+        return JSONResponse({"error": "prompt is required"}, status_code=400)
+    interval_sec = daily_at = send_at = None
+    if body.get("spec"):
+        interval_sec, daily_at = parse_schedule_spec(str(body["spec"]))
+        if interval_sec is None:
+            return JSONResponse({"error": "That time is not valid"}, status_code=400)
+    try:
+        if body.get("send_at") is not None:
+            send_at = float(body["send_at"])
+        result = schedules.edit(schedule_id, body["prompt"], interval_sec, daily_at, send_at)
+    except (TypeError, ValueError, OverflowError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    if not result:
+        return JSONResponse({"error": "This timer no longer exists"}, status_code=404)
+    return result
 
 
 @app.patch("/api/schedules/{schedule_id}/toggle")

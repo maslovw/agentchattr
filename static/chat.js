@@ -2319,6 +2319,7 @@ function closeMobileOverlays(except) {
             document.getElementById('rules-toggle')?.classList.remove('active');
         }
     }
+    if (except !== 'inbox') window.closeInbox?.();
     if (except !== 'pins') {
         const p = document.getElementById('pins-panel');
         if (p && !p.classList.contains('hidden')) {
@@ -3211,7 +3212,9 @@ async function scrollToMessage(msgId) {
         el = find();
     }
     if (!el) return;
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Far away: go there at once instead of flying past hundreds of messages
+    const far = Math.abs(el.getBoundingClientRect().top) > 4 * window.innerHeight;
+    el.scrollIntoView({ behavior: far ? 'instant' : 'smooth', block: 'center' });
     el.classList.add('highlight');
     setTimeout(() => el.classList.remove('highlight'), 1500);
 }
@@ -4022,6 +4025,7 @@ let _timerToDelete = '';  // the bin was tapped once; the second tap deletes
 let _timerToDeleteTimeout = null;
 
 const TIMER_ICONS = {
+    edit: '<path d="M3 13l.7-3L10.5 3.2a1.2 1.2 0 011.7 0l.6.6a1.2 1.2 0 010 1.7L6 12.3 3 13z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>',
     pause: '<rect x="4" y="3" width="3" height="10" rx="0.5" fill="currentColor"/><rect x="9" y="3" width="3" height="10" rx="0.5" fill="currentColor"/>',
     resume: '<path d="M5 3l8 5-8 5V3z" fill="currentColor"/>',
     bin: '<path d="M3 4h10M5.5 4V3a1 1 0 011-1h3a1 1 0 011 1v1M6 7v5M10 7v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M4 4l.5 9a1 1 0 001 1h5a1 1 0 001-1L12 4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -4072,8 +4076,103 @@ function refreshTimerTimes() {
         ? `next: ${(first.targets || []).map(t => '@' + t).join(' ')} ${timeUntil(first.next_run)}` : '';
     for (const row of document.querySelectorAll('.timer-row')) {
         const s = schedulesList.find(x => x.id === row.dataset.id);
-        if (s) row.querySelector('.timer-head .timer-when').textContent = timerWhen(s);
+        const when = row.querySelector('.timer-head .timer-when');
+        if (s && when) when.textContent = timerWhen(s);
     }
+}
+
+// The form for one timer. While it is open the list is not redrawn, or the typed text and the phone's keyboard are gone.
+let _timerForm = null;
+
+function timerForm(s) {
+    const form = document.createElement('form');
+    form.className = 'timer-edit';
+    form.innerHTML = `<textarea aria-label="Text" required></textarea>
+        <div class="timer-edit-time"></div>
+        <div class="timer-edit-end"><span class="timer-edit-error" role="alert"></span>
+            <button type="button" class="cancel">Cancel</button><button type="submit" class="save">Save</button></div>`;
+    const text = form.querySelector('textarea');
+    text.value = s.prompt || '';
+    text.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); closeTimerForm(); } };
+    const time = form.querySelector('.timer-edit-time');
+    let sameTime = () => true;
+    if (s.one_shot) {
+        const d = new Date(s.next_run * 1000);
+        time.innerHTML = '<label>On <input type="datetime-local" class="at" required></label>';
+        const at = time.querySelector('.at');
+        at.value = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        const before = at.value;
+        sameTime = () => at.value === before;
+        form.time = () => ({ send_at: new Date(at.value).getTime() / 1000 });
+    } else {
+        const sec = s.interval_seconds || 3600;
+        const unit = sec % 86400 === 0 ? 86400 : sec % 3600 === 0 ? 3600 : 60;
+        time.innerHTML = `<select class="kind" aria-label="How often"><option value="every">Every</option><option value="daily">Daily at</option></select>
+            <span class="every"><input type="number" class="n" min="1" max="999" aria-label="Number">
+            <select class="unit" aria-label="Unit"><option value="m">minutes</option><option value="h">hours</option><option value="d">days</option></select></span>
+            <input type="time" class="daily" aria-label="Time">`;
+        const get = c => time.querySelector(c);
+        get('.kind').value = s.daily_at ? 'daily' : 'every';
+        get('.n').value = s.daily_at ? 1 : Math.max(1, Math.round(sec / unit));
+        get('.unit').value = { 86400: 'd', 3600: 'h', 60: 'm' }[unit];
+        get('.daily').value = s.daily_at || '09:00';
+        const show = () => {
+            const daily = get('.kind').value === 'daily';
+            get('.every').hidden = daily;
+            get('.daily').hidden = !daily;
+            get('.n').required = !daily;
+            get('.daily').required = daily;
+        };
+        get('.kind').onchange = show;
+        show();
+        const spec = () => get('.kind').value === 'daily' ? `daily at ${get('.daily').value}` : `every ${get('.n').value}${get('.unit').value}`;
+        const before = spec();
+        sameTime = () => spec() === before;
+        form.time = () => ({ spec: spec() });
+    }
+    form.querySelector('.cancel').onclick = closeTimerForm;
+    form.onsubmit = async e => {
+        e.preventDefault();
+        const error = form.querySelector('.timer-edit-error');
+        const save = form.querySelector('.save');
+        error.textContent = '';
+        save.disabled = true;
+        try {
+            const res = await fetch(`/api/schedules/${s.id}`, {
+                method: 'PATCH',
+                headers: { 'X-Session-Token': SESSION_TOKEN, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ prompt: text.value, ...(sameTime() ? {} : form.time()) }),
+            });
+            const data = await res.json();
+            if (res.ok) {
+                schedulesList = schedulesList.map(x => x.id === data.id ? data : x);
+                closeTimerForm();
+                return;
+            }
+            error.textContent = data.error || 'Could not save';
+        } catch (err) {
+            error.textContent = 'No connection. Not saved.';
+        }
+        save.disabled = false;
+    };
+    return form;
+}
+
+function editTimer(id) {
+    _timerForm = null;
+    renderSchedulesBar();
+    const s = schedulesList.find(x => x.id === id);
+    const row = document.querySelector(`.timer-row[data-id="${CSS.escape(id)}"]`);
+    if (!s || !row) return;
+    _timerForm = timerForm(s);
+    row.replaceChildren(_timerForm);
+    _timerForm.querySelector('textarea').focus();
+    row.scrollIntoView({ block: 'nearest' });
+}
+
+function closeTimerForm() {
+    _timerForm = null;
+    renderSchedulesBar();
 }
 
 // One timer: who and when, below it what it is about. A tap shows the whole text.
@@ -4119,7 +4218,8 @@ function timerRow(s) {
     const asking = _timerToDelete === s.id;
     const bin = timerButton('timer-delete', 'bin', asking ? 'Tap again to delete' : 'Delete', () => askToDeleteTimer(s.id));
     if (asking) { bin.classList.add('asking'); bin.textContent = 'Delete?'; }
-    row.append(about, timerButton('timer-toggle', paused ? 'resume' : 'pause', paused ? 'Resume' : 'Pause', () => toggleSchedule(s.id)), bin);
+    row.append(about, timerButton('timer-change', 'edit', 'Edit', () => editTimer(s.id)),
+        timerButton('timer-toggle', paused ? 'resume' : 'pause', paused ? 'Resume' : 'Pause', () => toggleSchedule(s.id)), bin);
     return row;
 }
 
@@ -4139,6 +4239,7 @@ function renderSchedulesBar() {
 
     // Adjust scroll-anchor so it sits above the footer
     repositionScrollAnchor();
+    if (_timerForm?.isConnected) return;
 
     // This channel's timers first, the next one on top, paused ones last
     const scroll = list.scrollTop;
@@ -4201,6 +4302,7 @@ function formatScheduleInterval(s) {
 }
 
 function toggleSchedulesExpand() {
+    _timerForm = null;
     const bar = document.getElementById('schedules-bar');
     const expanded = bar.classList.toggle('expanded');
     document.getElementById('schedules-list').classList.toggle('hidden', !expanded);

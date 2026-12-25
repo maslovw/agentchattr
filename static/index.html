@@ -32,6 +32,12 @@
             </div>
             <div class="header-right">
                 <div id="agent-status"></div>
+                <button class="settings-btn" id="inbox-toggle" onclick="toggleInbox()" title="Messages for you" aria-label="Messages for you">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                        <path d="M2.5 9.5V4a1.5 1.5 0 011.5-1.5h8A1.5 1.5 0 0113.5 4v8a1.5 1.5 0 01-1.5 1.5H4A1.5 1.5 0 012.5 12V9.5zm0 0H5.5l1 1.8h3l1-1.8h3" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+                    </svg>
+                    <span class="jobs-badge hidden" id="inbox-badge">0</span>
+                </button>
                 <button class="settings-btn" id="jobs-toggle" onclick="toggleJobsPanel()" title="Jobs">
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
                         <rect x="3" y="2" width="10" height="12" rx="1.5" stroke="currentColor" stroke-width="1.2"/>
@@ -157,6 +163,15 @@
                     <input type="file" id="import-file" accept=".zip" style="display:none" onchange="importHistory(this)">
                 </div>
             </div>
+        </div>
+
+        <div id="inbox-panel" class="hidden">
+            <div class="inbox-header">
+                <button type="button" id="inbox-unread" onclick="showInbox(false)">Unread</button>
+                <button type="button" id="inbox-all" onclick="showInbox(true)">All</button>
+                <button type="button" id="inbox-read-all" onclick="markInboxRead()">Mark all read</button>
+            </div>
+            <div id="inbox-list"></div>
         </div>
 
         <div id="pins-panel" class="hidden">
@@ -415,5 +430,6 @@
     <script src="/static/direct-command.js?v=1"></script>
     <script src="/static/agent-order.js?v=1"></script>
     <script src="/static/chat.js?v=285"></script>
+    <script src="/static/inbox.js?v=1"></script>
 </body>
 </html>

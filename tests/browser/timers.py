@@ -49,6 +49,37 @@ def check(page, press, name, shots):
     page.evaluate("handleScheduleEvent('update', {...schedulesList[2]})")
     assert page.evaluate(fits)
     press(row.locator('.timer-about'))
+    # edit: the typed text survives changes from the server, and only what was changed is sent
+    page.evaluate("""() => { window.realFetch = fetch; window.answer = [200];
+        window.fetch = async (url, o) => { if (!String(url).startsWith('/api/schedules/')) return realFetch(url, o);
+            const body = JSON.parse(o.body), old = schedulesList.find(s => url.endsWith(s.id)); calls.push([o.method, url, body]);
+            return new Response(JSON.stringify(answer[0] === 200 ? {...old, prompt: body.prompt} : {error: 'This timer no longer exists'}), {status: answer[0]}) } }""")
+    press(row.locator('.timer-change'))
+    box = row.locator('textarea')
+    assert box.input_value() == LONG and row.locator('.n').input_value() == '30' and row.locator('.unit').input_value() == 'm'
+    box.fill('Water the plants')
+    page.evaluate("handleScheduleEvent('update', {...schedulesList[0]}); refreshTimerTimes()")
+    assert box.input_value() == 'Water the plants'
+    if shots:
+        page.screenshot(path=f'{shots}/timers-{name}-edit.png')
+    page.evaluate("answer[0] = 404"); press(row.locator('.save'))
+    page.get_by_text('no longer exists').wait_for()
+    page.evaluate("answer[0] = 200"); press(row.locator('.save'))
+    row.locator('.timer-text').wait_for()
+    assert row.locator('.timer-text').inner_text() == 'Water the plants'
+    assert page.evaluate("calls.pop()") == ['PATCH', '/api/schedules/soon', {'prompt': 'Water the plants'}]
+    press(row.locator('.timer-change')); row.locator('.kind').select_option('daily'); row.locator('.daily').fill('07:15')
+    assert not row.locator('.n').is_visible()
+    press(row.locator('.save')); row.locator('.timer-text').wait_for()
+    assert page.evaluate("calls.pop()")[2] == {'prompt': 'Water the plants', 'spec': 'daily at 07:15'}
+    once = page.locator('.timer-row[data-id="once"]')
+    press(once.locator('.timer-change')); once.locator('.at').fill('2027-01-05T08:30'); press(once.locator('.save'))
+    once.locator('.timer-text').wait_for()
+    sent = page.evaluate("calls.pop()")[2]
+    assert sent['send_at'] == page.evaluate("new Date(2027, 0, 5, 8, 30).getTime() / 1000"), sent
+    press(row.locator('.timer-change')); box.fill('oops'); press(row.locator('.cancel'))
+    assert row.locator('.timer-text').inner_text() == 'Water the plants'
+    page.evaluate("window.fetch = realFetch; calls.length = 0")
     # pause at once, delete only with the second tap
     press(row.locator('.timer-toggle'))
     press(row.locator('.timer-delete'))

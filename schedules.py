@@ -319,6 +319,31 @@ class ScheduleStore:
         self._fire("delete", result)
         return result
 
+    def edit(self, schedule_id: str, prompt: str, interval_seconds: int | None = None,
+             daily_at: str | None = None, send_at: float | None = None) -> dict | None:
+        """Change the text and, if given, the time. Without a new time the next run stays as it is."""
+        prompt = prompt.strip()
+        if not prompt:
+            raise ValueError("The text is empty")
+        now = time.time()
+        if send_at is not None and not (math.isfinite(send_at) and now < send_at <= MAX_SEND_AT):
+            raise ValueError("Pick a time that is still to come")
+        with self._lock:
+            s = next((s for s in self._schedules if s.get("id") == schedule_id), None)
+            if s is None:
+                return None
+            if s.get("one_shot"):
+                if send_at is not None:
+                    s["next_run"] = send_at
+            elif interval_seconds and (interval_seconds, daily_at) != (s.get("interval_seconds"), s.get("daily_at")):
+                s["interval_seconds"], s["daily_at"] = interval_seconds, daily_at
+                s["next_run"] = compute_next_run(interval_seconds, None, daily_at=daily_at)
+            s["prompt"] = prompt
+            self._save()
+            result = dict(s)
+        self._fire("update", result)
+        return result
+
     def toggle(self, schedule_id: str) -> dict | None:
         with self._lock:
             for s in self._schedules:

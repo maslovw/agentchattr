@@ -355,6 +355,8 @@ Agents include choices via `chat_send(message="Should I merge?", choices=["Yes",
 Decision cards use the sender's agent color for button borders and tinting. Resolution is atomic (double-clicks are safely rejected) and the card updates in real-time via WebSocket.
 
 ### Activity indicators
+The inbox button lists the messages that tag you or reply to you, from all channels. Tap one to read all of it, or jump to its place in the chat. What you have read is kept on the server (`inbox.json`), so it is the same on phone and computer.
+
 The line at the top shows the agents of the open channel: its members, or without a member list whoever has talked or been tagged there lately. `+3` shows the others. On a phone, Enter starts a new line and Send sends.
 
 Status pills show a spinning border in each agent's color when that agent is actively working - so you can minimize the terminals and still know at a glance who's busy. Detection works by hashing the agent's terminal screen buffer every second: if anything changes (spinner, streaming text, tool output), the pill lights up. When the screen stops changing, it stops instantly. Cross-platform: Windows uses `ReadConsoleOutputW`, Mac/Linux uses `tmux capture-pane`. LAN agents report busy/idle directly instead: Claude through its hooks, Codex through the daemon's thread status.

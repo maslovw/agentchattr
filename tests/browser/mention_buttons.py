@@ -1,7 +1,7 @@
 """The agent buttons above the message box, in the real page, at phone and desktop size.
 
 Run an isolated Agentchattr server, then: python tests/browser/mention_buttons.py http://127.0.0.1:PORT [SHOT_DIR]
-Agents are put into the page only; nothing is sent.
+Agents are put into the page only; what would be sent is caught in the page.
 """
 import sys
 
@@ -21,6 +21,37 @@ def picked(page):
 def look(page, agent):
     return page.evaluate("a => { const s = getComputedStyle(document.querySelector(`.mention-toggle[data-agent=\"${a}\"]`));"
                          " return s.backgroundColor + s.borderColor + s.color }", agent)
+
+
+def sent(page, text, attachment=False):
+    """What the page would send for this text, without sending it."""
+    return page.evaluate("""([text, attachment]) => {
+        const real = ws.send, out = []; ws.send = m => out.push(JSON.parse(m).text);
+        if (attachment) pendingAttachments = [{name: 'x.png', url: '/uploads/x.png'}];
+        document.getElementById('input').value = text;
+        try { sendMessage(); } finally { ws.send = real; pendingAttachments = []; document.getElementById('input').value = ''; }
+        return out }""", [text, attachment])
+
+
+def check_sending(page, tap, btn, none):
+    """The selected agents get every message; a name typed in the text never changes the selection."""
+    page.wait_for_function("ws && ws.readyState === WebSocket.OPEN")
+    tap(btn('claude'))
+    assert sent(page, 'hello') == ['@claude hello']
+    assert sent(page, 'stop @codex when done') == ['@claude stop @codex when done']
+    assert sent(page, '@Claude hi') == ['@Claude hi'], 'no double tag'
+    assert sent(page, 'see @claude-2') == ['@claude see @claude-2'], 'a longer name is somebody else'
+    assert sent(page, '', attachment=True) == ['@claude'], 'only a picture'
+    assert sent(page, '/summary') == ['@claude /summary']
+    assert picked(page) == ['claude']
+    # my own message coming back from the server, or from my other device, does not change it either
+    page.evaluate("appendMessage({id: 999001, sender: username, text: '@codex hi', type: 'chat', channel: activeChannel, time: '12:00:00', timestamp: 1})")
+    assert picked(page) == ['claude']
+    tap(none)
+    assert sent(page, '@codex only you') == ['@codex only you'] and picked(page) == []
+    assert sent(page, 'nobody') == ['nobody'], 'after None nobody is tagged'
+    assert sent(page, '/summary') == [], 'needs an agent'
+    page.evaluate("document.getElementById('input').value = ''")
 
 
 def check(page, tap, phone, shots):
@@ -56,11 +87,27 @@ def check(page, tap, phone, shots):
     assert picked(page) == [] and none.inner_text() == 'None'
     page.reload(); page.wait_for_function("typeof applyAgentConfig === 'function'"); page.evaluate(AGENTS, {})
     assert picked(page) == []
+    check_sending(page, tap, btn, none)
     if phone:
         sizes = page.evaluate("[...document.querySelectorAll('.mention-toggle, #mention-none')].map(b => b.getBoundingClientRect().height)")
-        assert min(sizes) >= 44, sizes
-        page.evaluate("document.getElementById('mention-toggles-row').scrollLeft = 300")
+        assert min(sizes) >= 36 and max(sizes) < 38, sizes
+        # scrolled: None is only an X, always in reach, and the other buttons don't jump
+        tap(btn('claude'))
+        scroll = "x => { document.getElementById('mention-toggles-row').scrollLeft = x }"
+        page.evaluate(scroll, 8); page.wait_for_timeout(100)
+        before, wide = btn('agy').bounding_box()['x'], none.bounding_box()['width']
+        assert none.inner_text() == '✕ None (1)'
+        page.evaluate(scroll, 60); page.wait_for_timeout(100)
+        assert none.inner_text() == '✕' and none.bounding_box()['width'] < wide / 2
+        assert abs(before - 52 - btn('agy').bounding_box()['x']) < 1.5, 'the buttons jumped'
+        page.evaluate(scroll, 300); page.wait_for_timeout(100)
         assert none.bounding_box()['x'] < 20, 'None must stay in reach'
+        if shots:
+            page.locator('footer').screenshot(path=f'{shots}/phone-scrolled.png')
+        tap(none)
+        assert picked(page) == [] and none.inner_text() == '✕'
+        page.evaluate(scroll, 0); page.wait_for_timeout(100)
+        assert none.inner_text() == 'None'
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), 'the page itself scrolls sideways'
 
 

@@ -16,10 +16,10 @@ let agentConfig = {};  // { name: { color, label } } — registered instances (u
 let baseColors = {};   // { name: { color, label } } — base agent colors (for message coloring)
 let todos = {};  // { msg_id: "todo" | "done" }
 let rules = [];  // array of rule objects from server
-// Sticky @-tags per channel: the agents you tagged last in a channel are tagged again
-// on your next untagged message there. Saved, so a reload keeps them.
+// The selected agents per channel. Only the buttons, None and a reply change them.
+// Saved, so a reload keeps them.
 const CHANNEL_MENTIONS_KEY = 'agentchattr-channel-mentions';
-// Saved only when you tag or click a tag button; visiting a channel saves nothing.
+// Saved only when you click a button; visiting a channel saves nothing.
 const _savedMentions = (() => {
     try { return JSON.parse(localStorage.getItem(CHANNEL_MENTIONS_KEY) || '{}') || {}; } catch (e) { return {}; }
 })();
@@ -92,19 +92,6 @@ function markChannelPeople() {
     const people = _channelPeople[activeChannel];
     for (const btn of document.querySelectorAll('.mention-toggle')) {
         btn.classList.toggle('in-channel', !!people && people.has(btn.dataset.agent.toLowerCase()));
-    }
-}
-
-// You tagged these agents in this channel: they become its sticky tags.
-function rememberChannelTags(channel, names) {
-    if (!names.length) return;
-    if (channel === activeChannel) {
-        activeMentions = new Set(names);
-        showMentions();
-        saveChannelMentions();
-        updateSchedulePopoverState();
-    } else {
-        persistChannelMentions(channel, names);
     }
 }
 
@@ -1196,7 +1183,6 @@ function appendMessage(msg, options = {}) {
             const tagged = taggedAgents(msg.text);
             if (tagged.length) {
                 if (options.history) _historyMentions[msgChannel] = tagged;
-                else rememberChannelTags(msgChannel, tagged);
             }
             const mentions = msg.text.match(/@(\w[\w-]*)/g);
             if (mentions) {
@@ -2917,8 +2903,10 @@ function sendMessage() {
         if (matchedCmd && !matchedCmd.broadcast) {
             skipMentions = true;
         }
-        // Commands that need an @mention — show hint and keep command in input
-        if (matchedCmd && matchedCmd.needsMention && !/@\w[\w-]*/.test(text)) {
+        // Commands that need an @mention: the selected agents count, otherwise show a hint and keep the command
+        if (matchedCmd && matchedCmd.needsMention && !/@\w[\w-]*/.test(text) && connectedMentions().length) {
+            skipMentions = false;
+        } else if (matchedCmd && matchedCmd.needsMention && !/@\w[\w-]*/.test(text)) {
             const canonical = matchedCmd.cmd.split(/\s/)[0];  // e.g. '/summary'
             input.value = canonical + ' @';
             input.focus();
@@ -2929,16 +2917,13 @@ function sendMessage() {
             return;
         }
     }
-    if (text && !skipMentions) {
+    // The selected agents always get the message, also one with only a picture. A name typed
+    // in the text comes on top, for this message only: it never changes the selection.
+    if (!skipMentions) {
         const typed = taggedAgents(text);
-        if (typed.length) rememberChannelTags(activeChannel, typed);
-    }
-    if (activeMentions.size > 0 && text && !skipMentions) {
-        // Only prepend if user didn't already @mention these agents
-        const lower = text.toLowerCase();
-        const missing = connectedMentions().filter(n => !lower.includes(`@${n}`));
+        const missing = connectedMentions().filter(n => !typed.includes(n.toLowerCase()));
         if (missing.length > 0) {
-            text = missing.map(n => `@${n}`).join(' ') + ' ' + text;
+            text = `${missing.map(n => `@${n}`).join(' ')} ${text}`.trim();
         }
     }
 
@@ -3605,8 +3590,30 @@ function showMentions() {
     if (!none) return;
     none.classList.toggle('active', !shown);
     none.setAttribute('aria-pressed', !shown);
-    none.textContent = shown ? `✕ None (${shown})` : 'None';
+    none.dataset.count = shown || '';
     none.title = shown ? 'Clear the selection' : 'No agent is selected';
+    none.setAttribute('aria-label', shown ? `None, clear the selection (${shown})` : 'None');
+    labelNone();
+}
+
+// Scrolled to the side, None is only an X and leaves the room to the agents. On a phone the
+// row itself scrolls: the margin keeps the other buttons where they are under the finger.
+function labelNone() {
+    const none = document.getElementById('mention-none');
+    const row = document.getElementById('mention-toggles-row');
+    const list = document.getElementById('mention-toggles');
+    const small = row.scrollLeft > 8 || list.scrollLeft > 8;
+    const count = none.dataset.count;
+    const label = small ? '✕' : count ? `✕ None (${count})` : 'None';
+    if (none.textContent === label) return;
+    none.style.marginRight = '';
+    none.textContent = count ? `✕ None (${count})` : 'None';
+    const full = none.offsetWidth;
+    none.textContent = label;
+    if (small) none.style.marginRight = `${full - none.offsetWidth}px`;
+}
+for (const id of ['mention-toggles-row', 'mention-toggles']) {
+    document.getElementById(id)?.addEventListener('scroll', labelNone, { passive: true });
 }
 
 function mentionsChanged() {

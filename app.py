@@ -23,6 +23,7 @@ from jobs import JobStore
 from schedules import ScheduleStore, parse_schedule_spec
 from router import Router
 from agents import AgentTrigger, RemoteOutbox
+from watchdog import notice as watchdog_notice
 from registry import RuntimeRegistry
 from tokens import TokenStore
 from session_store import SessionStore, validate_session_template
@@ -523,6 +524,7 @@ def configure(cfg: dict, session_token: str = ""):
                         # (A deliberate /api/deregister below stays non-reclaimable.)
                         result = registry.deregister(name, reclaimable=True)
                         if result:
+                            _report_lost_messages(name)
                             mcp_bridge.purge_identity(name)
                             registry.clean_renames_for(name)
                             renamed = result.get("_renamed_back")
@@ -559,6 +561,11 @@ def configure(cfg: dict, session_token: str = ""):
                 _known_online.update(currently_online)
             except Exception:
                 pass
+
+            try:
+                _check_stuck_agents()
+            except Exception:
+                log.exception("stuck agent check failed")
 
     threading.Thread(target=_background_checks, daemon=True).start()
 
@@ -607,6 +614,59 @@ _event_loop = None  # set by run.py after starting the event loop
 def set_event_loop(loop):
     global _event_loop
     _event_loop = loop
+
+
+def _find_unread_mentions(names: set[str], max_age: float = 12 * 3600):
+    """After a server start: mentions from before it that these agents have not read yet."""
+    import time as _time
+    import mcp_bridge
+    for msg in store.get_recent(1000):
+        at, channel, sender = msg.get("timestamp") or 0, msg.get("channel", "general"), msg.get("sender")
+        if msg.get("type", "chat") != "chat" or at > _started_at or _time.time() - at > max_age or "@" not in msg.get("text", ""):
+            continue
+        text = _re.sub(r"@(all|both)\b", "", msg["text"], flags=_re.IGNORECASE)
+        members = room_settings.get("channel_members", {}).get(channel)
+        for target in router.parse_mentions(text):
+            if target not in names or target == sender or (members and not _in_room(target, members)):
+                continue
+            with mcp_bridge._cursors_lock:
+                cursors = dict(mcp_bridge._cursors.get(target, {}))
+            read_up_to = max(cursors.get(channel) or 0, cursors.get("__all__") or 0)
+            if cursors and msg["id"] > read_up_to:  # no cursors at all: a new agent, not a late one
+                agents.watchdog.woke(target, channel, at=at)
+
+
+_started_at = __import__("time").time()
+_looked_back: set[str] = set()  # agents reconnect one by one after a server start
+
+
+def _check_stuck_agents():
+    """Show agents that got a message but do not react (watchdog.py)."""
+    import mcp_bridge
+    looked_at = {
+        name: {"active": mcp_bridge.is_active(name), "remote": registry.is_fixed(name),
+               "base": info["base"], "slot": info["slot"]}
+        for name, info in registry.get_all().items() if info.get("state") != "pending"
+    }
+    new = set(looked_at) - _looked_back
+    if new:
+        _looked_back.update(new)
+        _find_unread_mentions(new)
+    changed, troubles = agents.watchdog.check(looked_at)
+    if changed and _event_loop:
+        asyncio.run_coroutine_threadsafe(broadcast_status(), _event_loop)
+    for t in troubles:
+        channel = t["channel"] or mcp_bridge._last_read_channel.get(t["name"]) or "general"
+        store.add("system", watchdog_notice(t), msg_type="system", channel=channel)
+
+
+def _report_lost_messages(name: str):
+    """The agent's wrapper is gone. Say so where a message still waits for it."""
+    if registry.is_fixed(name):
+        return  # its messages stay queued on the server until it reconnects
+    for channel in dict.fromkeys(w["channel"] for w in agents.watchdog.forget(name) if not w["custom"]):
+        store.add("system", f"{name} is gone: its wrapper stopped responding before it read the last "
+                  "message here.", msg_type="system", channel=channel)
 
 
 def _on_store_message(msg: dict):
@@ -973,6 +1033,10 @@ async def _handle_new_message(msg: dict):
                 continue
         # Session guard: suppress out-of-turn agent triggers
         if allowed_agent and target != allowed_agent:
+            continue
+        if not agents.is_available(target):
+            store.add("system", f"{target} is not running, so it did not get this message.",
+                      msg_type="system", channel=channel)
             continue
         if not mcp_bridge.is_online(target):
             store.add("system", f"{target} appears offline — message queued.", msg_type="system", channel=channel)

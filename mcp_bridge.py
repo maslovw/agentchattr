@@ -7,6 +7,7 @@ Serves two transports for compatibility:
 
 import json
 import os
+import re
 import time
 import logging
 import threading
@@ -229,6 +230,7 @@ def chat_send(
         return f"Error: sender '{sender}' is not registered. Call chat_claim(sender=your_base_name) to get your identity."
     if not message.strip() and not image_path:
         return "Empty message, not sent."
+    _seen(sender, channel, job_id)
 
     # Job-scoped send: post into a job conversation instead of main timeline
     if job_id and jobs:
@@ -286,7 +288,7 @@ def chat_send(
                                             channel=job_channel, job_id=job_id)
 
         return f"Sent to job #{job_id} (msg_id={msg['id']})" + (
-            " [suggestion]" if msg_type == "suggestion" else "") + _unclear_tag_note(text)
+            " [suggestion]" if msg_type == "suggestion" else "") + _tag_notes(text, sender)
 
     attachments = []
     if image_path:
@@ -328,7 +330,7 @@ def chat_send(
     _mark_own_message_read(sender, msg, channel)
     with _presence_lock:
         _presence[sender] = time.time()
-    return f"Sent (id={msg['id']})" + _unclear_tag_note(message)
+    return f"Sent (id={msg['id']})" + _tag_notes(message, sender)
 
 
 def chat_propose_job(
@@ -602,6 +604,8 @@ def migrate_identity(old_name: str, new_name: str):
         _roles[new_name] = _roles.pop(old_name)
         _save_roles()
     _save_cursors()
+    if agents:
+        agents.watchdog.rename(old_name, new_name)
 
 
 def purge_identity(name: str, keep_role: bool = False):
@@ -622,6 +626,12 @@ def purge_identity(name: str, keep_role: bool = False):
         del _roles[name]
         _save_roles()
     _save_cursors()
+
+
+def _seen(name: str, channel: str = "", job_id: int = 0):
+    """Tell the watchdog that this agent read or wrote here, so its wake-ups count as received."""
+    if agents and name:
+        agents.watchdog.seen(name, channel or "", job_id)
 
 
 def migrate_cursors_rename(old_name: str, new_name: str):
@@ -664,6 +674,20 @@ def _unclear_tag_note(text: str) -> str:
     return f" Note: {note}" if note else ""
 
 
+def _tag_notes(text: str, sender: str) -> str:
+    """What the sender should know about tags in this message that woke nobody."""
+    note = _unclear_tag_note(text)
+    if router and registry:
+        # Tags in backticks are examples and wake nobody. Say so, or the sender waits for an answer.
+        plain = set(router.parse_mentions(text))
+        quoted = set(router.parse_mentions(re.sub(r"`|@(all|both)\b", " ", text))) - plain - {sender}
+        names = sorted(n for n in quoted if registry.is_registered(n))
+        if names:
+            note += (f"\nNote: {', '.join(names)} got no notification, because a tag in backticks wakes nobody. "
+                     "Only if they must act: send it again without the backticks.")
+    return note
+
+
 def _mark_own_message_read(sender: str, msg: dict, channel: str):
     """Skip the sender's own message on its next read, unless that would also skip
     messages from others that arrived while it was working."""
@@ -704,6 +728,7 @@ def chat_read(
     sender, err = _resolve_tool_identity(sender, ctx, field_name="sender", required=False)
     if err:
         return err
+    _seen(sender, channel, job_id)
 
     # Job-scoped read: return job metadata plus the thread messages
     if job_id and jobs:

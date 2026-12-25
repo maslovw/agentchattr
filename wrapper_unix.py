@@ -93,7 +93,7 @@ def inject(text: str, *, tmux_session: str, delay: float = 0.3) -> bool:
     try:
         return _deliver(text, tmux_session, buffer_name, delay)
     except Exception as exc:  # launching tmux itself failed, not a non-zero exit
-        print(f"  INJECT FAILED: {type(exc).__name__}: {exc}")
+        print(f"  INJECT FAILED: {type(exc).__name__}: {exc}", flush=True)
         try:
             _drop_buffer(buffer_name)
         except Exception:
@@ -105,7 +105,7 @@ def _deliver(text: str, tmux_session: str, buffer_name: str, delay: float) -> bo
     """The paste-then-Enter sequence; every tmux exit status is checked."""
     pane = _pane_id(tmux_session)
     if pane is None:
-        print(f"  INJECT FAILED: no pane for tmux session {tmux_session!r}")
+        print(f"  INJECT FAILED: no pane for tmux session {tmux_session!r}", flush=True)
         return False
 
     loaded = subprocess.run(
@@ -115,7 +115,7 @@ def _deliver(text: str, tmux_session: str, buffer_name: str, delay: float) -> bo
     )
     if loaded.returncode != 0:
         print(f"  INJECT FAILED: load-buffer exit {loaded.returncode}: "
-              f"{loaded.stderr.decode(errors='replace').strip()}")
+              f"{loaded.stderr.decode(errors='replace').strip()}", flush=True)
         _drop_buffer(buffer_name)
         return False
 
@@ -126,7 +126,7 @@ def _deliver(text: str, tmux_session: str, buffer_name: str, delay: float) -> bo
     )
     if pasted.returncode != 0:
         print(f"  INJECT FAILED: paste-buffer exit {pasted.returncode}: "
-              f"{pasted.stderr.decode(errors='replace').strip()}")
+              f"{pasted.stderr.decode(errors='replace').strip()}", flush=True)
         _drop_buffer(buffer_name)
         return False
 
@@ -138,7 +138,7 @@ def _deliver(text: str, tmux_session: str, buffer_name: str, delay: float) -> bo
     )
     if entered.returncode != 0:
         print(f"  INJECT FAILED: Enter exit {entered.returncode}: "
-              f"{entered.stderr.decode(errors='replace').strip()}")
+              f"{entered.stderr.decode(errors='replace').strip()}", flush=True)
         return False
     return True
 

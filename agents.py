@@ -12,6 +12,8 @@ import time
 import uuid
 from pathlib import Path
 
+from watchdog import Watchdog
+
 log = logging.getLogger(__name__)
 
 # A note nobody picked up in this long is out of date, e.g. left by an agent closed last week.
@@ -99,6 +101,7 @@ class AgentTrigger:
         self._registry = registry
         self._data_dir = Path(data_dir)
         self._remote = remote
+        self.watchdog = Watchdog(data_dir, slug=os.environ.get("AGENTCHATTR_REPO_SLUG", ""))
 
     def is_available(self, name: str) -> bool:
         # Token clients queue while offline and get the wake-up when they reconnect.
@@ -122,6 +125,7 @@ class AgentTrigger:
                 "label": info["label"],
                 "color": info["color"],
                 "role": get_role(name),
+                "trouble": self.watchdog.state(name),
             }
             for name, info in instances.items()
         }
@@ -146,6 +150,9 @@ class AgentTrigger:
                 entry["raw"] = True  # typed exactly as it is: no role, rules or hints added
         if job_id is not None:
             entry["job_id"] = job_id
+
+        if not entry.get("raw"):
+            self.watchdog.woke(agent_name, channel, job_id, custom="prompt" in entry)
 
         if self._push_remote(agent_name, entry):
             return
@@ -175,6 +182,9 @@ class AgentTrigger:
                 entry["raw"] = True  # typed exactly as it is: no role, rules or hints added
         if job_id is not None:
             entry["job_id"] = job_id
+
+        if not entry.get("raw"):
+            self.watchdog.woke(agent_name, channel, job_id, custom="prompt" in entry)
 
         if self._push_remote(agent_name, entry):
             return

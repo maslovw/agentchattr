@@ -357,6 +357,15 @@ Decision cards use the sender's agent color for button borders and tinting. Reso
 ### Activity indicators
 Status pills show a spinning border in each agent's color when that agent is actively working - so you can minimize the terminals and still know at a glance who's busy. Detection works by hashing the agent's terminal screen buffer every second: if anything changes (spinner, streaming text, tool output), the pill lights up. When the screen stops changing, it stops instantly. Cross-platform: Windows uses `ReadConsoleOutputW`, Mac/Linux uses `tmux capture-pane`. LAN agents report busy/idle directly instead: Claude through its hooks, Codex through the daemon's thread status.
 
+### Stuck agents
+A heartbeat only proves that the wrapper is alive. The server therefore also watches whether an agent reads the messages it was tagged in:
+
+- **Red pill:** the agent has an unread message and its screen has not moved for 90 seconds (5 minutes for LAN agents), or its terminal shows a usage limit, a question, a login request or an error. The pill names the reason and the time, and one line is posted in the channel (at most every 30 minutes for the same reason).
+- **Amber pill:** the agent is working and has not read a message for 10 minutes.
+- Tagging an agent that is not running says so, instead of doing nothing.
+
+Terminal text is only read for agents in tmux on the server's machine, and it is never repeated in the chat.
+
 ### Multi-instance agents
 Run multiple instances of the same provider - double-click the launcher again and a second instance auto-registers with its own identity, color, status pill, and @mention routing. No configuration needed.
 

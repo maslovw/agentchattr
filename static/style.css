@@ -279,6 +279,22 @@ header h1 {
     animation: pending-dot-blink 1.5s ease-in-out infinite;
 }
 
+/* It has a message but does not react (red), or is busy and has not read it yet (amber). */
+.status-trouble { display: none; white-space: nowrap; }
+.status-pill.stuck .status-trouble,
+.status-pill.waiting .status-trouble { display: inline; }
+
+.status-pill.stuck {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.16);
+    opacity: 1;
+    order: -1; /* first in the row, which scrolls sideways on a phone */
+}
+.status-pill.stuck .status-dot { background: #ef4444; }
+.status-pill.stuck .status-trouble { color: #fca5a5; }
+.status-pill.waiting .status-dot { background: #f59e0b; }
+.status-pill.waiting .status-trouble { color: #fcd34d; }
+
 @keyframes pending-pulse {
     0%, 100% { opacity: 0.5; }
     50% { opacity: 0.85; }

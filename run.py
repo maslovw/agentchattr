@@ -44,7 +44,7 @@ def main():
     logging.basicConfig(
         level=_log_level().upper(),
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
-        datefmt="%H:%M:%S",
+        datefmt="%Y-%m-%d %H:%M:%S",
     )
 
     # Parse flags for --help support; the actual env propagation happens via

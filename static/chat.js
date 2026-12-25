@@ -1618,7 +1618,7 @@ function buildStatusPills() {
         pill.dataset.agent = name;
         pill.title = `@${name}`;  // Tooltip: canonical name for manual @-typing
         pill.style.setProperty('--agent-color', colorOverrides[name] || cfg.color || '#4ade80');
-        pill.innerHTML = `<span class="status-dot"></span><span class="status-label">${escapeHtml(cfg.label || name)}</span>`;
+        pill.innerHTML = `<span class="status-dot"></span><span class="status-label">${escapeHtml(cfg.label || name)}</span><span class="status-trouble"></span>`;
         // Left-click to toggle pill popover (rename + role + color)
         pill.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -2162,6 +2162,10 @@ const _ROLE_EMOJI = {
     'chaos gremlin': '😈', 'red team': '🛡️', 'roast': '🔥', 'hype': '🎉',
 };
 
+function troubleSince(trouble) {
+    return new Date(trouble.since * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
 function updateStatus(data) {
     for (const [name, info] of Object.entries(data)) {
         if (name === 'paused') continue;
@@ -2179,6 +2183,14 @@ function updateStatus(data) {
                 pill.classList.add('offline');
             }
         }
+
+        // An agent that has a message but does not react (watchdog.py)
+        const trouble = info.trouble;
+        pill.classList.toggle('stuck', trouble?.level === 'stuck');
+        pill.classList.toggle('waiting', trouble?.level === 'waiting');
+        const note = pill.querySelector('.status-trouble');
+        if (note) note.textContent = trouble ? `${trouble.short} · ${troubleSince(trouble)}` : '';
+        pill.title = trouble ? `${trouble.text}, since ${troubleSince(trouble)}` : `@${name}`;
 
         // Keep agent color in sync
         if (info.color) pill.style.setProperty('--agent-color', info.color);

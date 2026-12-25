@@ -152,6 +152,44 @@ class LookBackTests(unittest.TestCase):
         self.assertEqual([w["channel"] for w in trigger.watchdog.forget("pi")], ["misc", "new"])
         self.assertEqual(trigger.watchdog.forget("codex"), [])
 
+    def test_lan_agents_are_woken_again_once_per_channel(self):
+        import app
+        import mcp_bridge
+        from agents import AgentTrigger, RemoteOutbox
+        from registry import RuntimeRegistry
+        from router import Router
+        from store import MessageStore
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        store = MessageStore(str(Path(tmp) / "log.jsonl"))
+        reg = RuntimeRegistry(data_dir=tmp)
+        reg._fixed_bases = {"mac"}
+        box = RemoteOutbox()
+        first = store.add("ben", "@mac zero", channel="misc")
+        store.add("ben", "@mac one", channel="misc")
+        store.add("ben", "@mac two", channel="misc")
+        with patch.multiple(app, store=store, registry=reg, agents=AgentTrigger(reg, data_dir=tmp, remote=box),
+                            remote_outbox=box, router=Router(["mac"], "none"), room_settings={},
+                            _started_at=time.time() + 1), \
+                patch.object(mcp_bridge, "_cursors", {"mac": {"misc": first["id"]}}):
+            app._find_unread_mentions({"mac"})
+        self.assertEqual([e["channel"] for _, e in box.take("mac")], ["misc"])
+
+
+class ServerRestartTests(unittest.TestCase):
+    def test_a_client_with_an_old_number_still_gets_new_wakeups(self):
+        """The first poll after a restart is empty, the next one sends the old number with the new boot."""
+        from agents import RemoteOutbox
+        before = RemoteOutbox()
+        for _ in range(540):
+            before.push("mac", {"n": "old"})
+        old_number = before.take("mac")[-1][0]
+        time.sleep(0.6)
+        after = RemoteOutbox()
+        self.assertEqual(after.take("mac", old_number, before.boot), [])
+        after.push("mac", {"n": "new"})
+        self.assertEqual([e["n"] for _, e in after.take("mac", old_number, after.boot)], ["new"])
+        self.assertEqual([e["n"] for _, e in after.take("mac", 540, after.boot)], ["new"])
+
 
 class BacktickTagTests(unittest.TestCase):
     def test_sender_learns_that_a_quoted_tag_woke_nobody(self):

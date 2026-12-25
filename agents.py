@@ -72,7 +72,9 @@ class RemoteOutbox:
     def __init__(self):
         self._lock = threading.Lock()
         self._queues: dict[str, list[tuple[int, dict]]] = {}
-        self._seq = 0
+        # Never start below an earlier run: clients in use keep their old number after a server
+        # restart, and every wake-up numbered below it would be dropped as already received.
+        self._seq = int(time.time() * 1000)
         self.boot = uuid.uuid4().hex[:12]
 
     def push(self, name: str, entry: dict):

@@ -107,7 +107,8 @@ def poll_triggers(api: Api, deliver, stop: threading.Event):
         if offline:
             log("chat server reachable again")
         offline, backoff = False, 1.0
-        boot = resp.get("boot", "")
+        if resp.get("boot", "") != boot:
+            after, boot = 0, resp.get("boot", "")  # numbers from the previous server run mean nothing now
         triggers = resp.get("triggers", [])
         if not triggers:
             continue

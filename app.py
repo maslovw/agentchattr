@@ -617,9 +617,13 @@ def set_event_loop(loop):
 
 
 def _find_unread_mentions(names: set[str], max_age: float = 12 * 3600):
-    """After a server start: mentions from before it that these agents have not read yet."""
+    """After a server start: mentions from before it that these agents have not read yet.
+
+    LAN agents are also woken again, because their queue was only in the server's memory.
+    """
     import time as _time
     import mcp_bridge
+    lost = set()
     for msg in store.get_recent(1000):
         at, channel, sender = msg.get("timestamp") or 0, msg.get("channel", "general"), msg.get("sender")
         if msg.get("type", "chat") != "chat" or at > _started_at or _time.time() - at > max_age or "@" not in msg.get("text", ""):
@@ -634,6 +638,11 @@ def _find_unread_mentions(names: set[str], max_age: float = 12 * 3600):
             read_up_to = max(cursors.get(channel) or 0, cursors.get("__all__") or 0)
             if cursors and msg["id"] > read_up_to:  # no cursors at all: a new agent, not a late one
                 agents.watchdog.woke(target, channel, at=at)
+                lost.add((target, channel))
+    for target, channel in sorted(lost):
+        if registry.is_fixed(target):
+            remote_outbox.push(target, {"at": _time.time(), "sender": "system", "text": "", "channel": channel,
+                                        "time": _time.strftime("%H:%M:%S")})
 
 
 _started_at = __import__("time").time()

@@ -110,7 +110,7 @@ class Watchdog:
         self._moved: dict[str, deque] = {}
         self._since: dict[str, float] = {}     # first look at each agent
         self._state: dict[str, dict] = {}
-        self._posted: dict[tuple[str, str], float] = {}
+        self._posted: dict[tuple[str, str], tuple] = {}  # -> (when, oldest unread message)
 
     # --- what happens in the chat ---
 
@@ -185,8 +185,11 @@ class Watchdog:
                         self._state[name] = new
                 if new and new["level"] == "stuck":
                     key = (name, new["reason"])
-                    if now - self._posted.get(key, -NOTICE_REPEAT) >= NOTICE_REPEAT:
-                        self._posted[key] = now
+                    at, about = self._posted.get(key, (-NOTICE_REPEAT, None))
+                    oldest = min((w["at"] for w in unread), default=None)
+                    # One line per missed message; the pill stays red until it is read.
+                    if now - at >= NOTICE_REPEAT and (oldest is None or oldest != about):
+                        self._posted[key] = (now, oldest)
                         posts.append({"name": name, "channel": unread[0]["channel"] if unread else "", **new})
         with self._lock:
             for name in [n for n in self._state if n not in agents]:

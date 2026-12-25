@@ -63,6 +63,13 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(self.dog.state("pi")["level"], "stuck")
         self.assertNotIn("@", notice(posts[0]))
 
+    def test_the_same_missed_message_is_not_posted_again(self):
+        self.dog.woke("pi", "misc")
+        self.assertEqual(len(self.run_for(3 * 3600)), 1)
+        self.dog.seen("pi")
+        self.dog.woke("pi", "misc")
+        self.assertEqual(len(self.run_for(300)), 1)
+
     def test_reading_clears_it(self):
         self.dog.woke("pi", "misc")
         self.run_for(200)

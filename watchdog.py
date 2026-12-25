@@ -18,7 +18,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 UNREAD_IDLE = 90          # unread this long while nothing moves: stuck
-UNREAD_IDLE_REMOTE = 300  # agents on other machines report busy/idle less exactly
+UNREAD_IDLE_REMOTE = 900  # LAN agents can look idle during a long command (seen: 5 min of tests)
 UNREAD_BUSY = 600         # unread this long while it works: only "waiting"
 IDLE_WINDOW = 60          # a screen counts as still if it hardly moved in this time
 IDLE_BLIPS = 2            # ...a clock in the status line may tick now and then

@@ -102,7 +102,7 @@ class WatchdogTests(unittest.TestCase):
     def test_remote_agent_gets_more_time_and_no_screen(self):
         self.screen = "You've hit your 5-hour limit"
         self.dog.woke("pi")
-        self.assertEqual(self.run_for(290, remote=True), [])
+        self.assertEqual(self.run_for(890, remote=True), [])
         self.assertEqual(self.run_for(30, remote=True)[0]["reason"], "unread")
 
     def test_timer_prompt_counts_as_received_once_it_worked(self):

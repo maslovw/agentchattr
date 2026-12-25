@@ -360,7 +360,7 @@ Status pills show a spinning border in each agent's color when that agent is act
 ### Stuck agents
 A heartbeat only proves that the wrapper is alive. The server therefore also watches whether an agent reads the messages it was tagged in:
 
-- **Red pill:** the agent has an unread message and its screen has not moved for 90 seconds (5 minutes for LAN agents), or its terminal shows a usage limit, a question, a login request or an error. The pill names the reason and the time, and one line is posted in the channel (at most every 30 minutes for the same reason).
+- **Red pill:** the agent has an unread message and its screen has not moved for 90 seconds (15 minutes for LAN agents, which can look idle during a long command), or its terminal shows a usage limit, a question, a login request or an error. The pill names the reason and the time, and one line is posted in the channel (at most every 30 minutes for the same reason).
 - **Amber pill:** the agent is working and has not read a message for 10 minutes.
 - Tagging an agent that is not running says so, instead of doing nothing.
 

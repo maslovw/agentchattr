@@ -33,6 +33,7 @@ def seed(folder):
     for i in range(900):
         add('codex', f'talk {i}')
     ids['tag'] = add('agy', '@user <img src=x onerror="window.hacked=1"> done')
+    ids['long'] = add('claude', LONG, type='decision', metadata={'choices': ['Yes', 'No'], 'resolved': False})
     ids['card'] = add('agy', 'Which one shall I take?', type='decision', metadata={'choices': ['The first', 'The second'], 'resolved': False})
     ids['named'] = add('codex', 'this waits for User and nobody else')
     (folder / 'agentchattr_log.jsonl').write_text('\n'.join(map(json.dumps, out)) + '\n')
@@ -42,29 +43,45 @@ def seed(folder):
 
 def check(page, press, name, ids, shots):
     badge, panel = page.locator('#inbox-badge'), page.locator('#inbox-panel')
-    page.wait_for_function("document.getElementById('inbox-badge').textContent === '4'")
+    page.wait_for_function("document.getElementById('inbox-badge').textContent === '5'")
     icon, number = page.locator('#inbox-toggle').bounding_box(), badge.bounding_box()
     assert abs(icon['x'] + icon['width'] - number['x'] - number['width']) < 12 and abs(icon['y'] - number['y']) < 12, 'the number is not on its button'
     press(page.locator('#inbox-toggle'))
     page.wait_for_selector('.inbox-item')
     page.wait_for_timeout(400)  # until it has slid open: WebKit gives no text for something 0px high
     order = "[...document.querySelectorAll('.inbox-item')].map(e => +e.dataset.id)"
-    assert page.evaluate(order) == [ids['card'], ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
+    assert page.evaluate(order) == [ids['card'], ids['long'], ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
     item = lambda k: page.locator(f'.inbox-item[data-id="{ids[k]}"]')
     if shots:
         page.screenshot(path=f'{shots}/inbox-{name}-card.png')
     # only the name, without the @: a list of its own that the number does not count
     press(page.locator('#inbox-named')); page.wait_for_timeout(500)
     assert page.evaluate(order) == [ids['named']] and item('named').evaluate("e => e.classList.contains('unread')")
-    assert badge.inner_text() == '4'
+    assert badge.inner_text() == '5'
     if shots:
         page.screenshot(path=f'{shots}/inbox-{name}-named.png')
     press(page.locator('#inbox-read-all')); page.wait_for_timeout(500)
-    assert page.locator('.inbox-item.unread').count() == 0 and badge.inner_text() == '4'
+    assert page.locator('.inbox-item.unread').count() == 0 and badge.inner_text() == '5'
     # answered right here: it leaves the list, and the chat has the answer
     press(page.locator('#inbox-unread')); page.wait_for_timeout(500)
-    press(item('card').get_by_text('The second'))
-    page.wait_for_function("document.getElementById('inbox-badge').textContent === '3'")
+    count = lambda n: page.wait_for_function(f"document.getElementById('inbox-badge').textContent === '{n}'")
+    second = item('card').get_by_text('The second')
+    where = second.bounding_box()
+    page.evaluate("ws.send(JSON.stringify({type: 'message', sender: 'agy', text: '@user something new', channel: 'misc'}))")
+    count(6); page.wait_for_timeout(300)
+    new = page.evaluate(order)[0]
+    assert new > ids['named'] and abs(second.bounding_box()['y'] - where['y']) < 3, 'a new message moved the button away'
+    press(second)
+    count(5); page.wait_for_timeout(300)
+    # one that has been opened stays, with its answer instead of the buttons
+    press(item('long').locator('.inbox-head')); count(4); page.wait_for_timeout(900)
+    press(item('long').get_by_text('Yes', exact=True))
+    item('long').get_by_text('You chose: Yes').wait_for()
+    page.wait_for_timeout(500)
+    assert item('long').locator('.decision-choice').count() == 0
+    # deleted messages go, opened or not
+    page.evaluate("ids => ws.send(JSON.stringify({type: 'delete', ids}))", [ids['long'], new])
+    count(3)
     page.wait_for_timeout(500)
     assert page.evaluate(order) == [ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
     assert 'You chose: The second' in page.locator(f".message[data-id='{ids['card']}']").text_content()

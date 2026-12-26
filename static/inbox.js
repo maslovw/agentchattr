@@ -8,6 +8,9 @@
     let items = [];
     const open = new Set();   // whole text shown
     const keep = new Map();   // read while the list is open: they stay until it is closed
+    const busy = new Set();   // answers on their way
+    let drawn = null;         // what the list shows: { view, json }
+    let movedAt = -1e9;       // when the rows last moved by themselves
     let timer = null;
     let latest = 0;
 
@@ -28,7 +31,8 @@
         badge.classList.toggle('hidden', !data.unread);
         byId('inbox-unread').textContent = data.unread ? `Unread (${data.unread})` : 'Unread';
         byId('inbox-read-all').disabled = !(view === 'named' ? items.some(m => m.unread) : data.unread);
-        if (isOpen()) draw();
+        const json = JSON.stringify(items);  // most messages in the chat change nothing here
+        if (isOpen() && !(drawn?.view === view && drawn.json === json)) draw();
     }
 
     // Many messages at once, for example after a reconnect, need only one request
@@ -63,10 +67,14 @@
         return b;
     }
 
-    async function answer(m, choice, choices) {
-        choices.querySelectorAll('button').forEach(b => { b.disabled = true; });
-        await window.resolveDecision(m.id, choice);
-        choices.querySelectorAll('button').forEach(b => { b.disabled = false; });  // in case it failed
+    async function answer(m, choice) {
+        if (busy.has(m.id) || performance.now() - movedAt < 800) return;  // the tap was meant for what was here before
+        busy.add(m.id);
+        draw();
+        const ok = await window.resolveDecision(m.id, choice);
+        busy.delete(m.id);
+        if (ok) for (const x of [m, keep.get(m.id)]) if (x) x.metadata = { ...x.metadata, resolved: true, chosen: choice };
+        draw();
         load();
     }
 
@@ -101,12 +109,18 @@
                 choices.innerHTML = `<div class="decision-resolved">You chose: <strong>${escapeHtml(meta.chosen || '')}</strong></div>`;
             } else {
                 choices.append(...meta.choices.map(c => {
-                    const b = button(c, () => answer(m, c, choices));
+                    const b = button(c, () => answer(m, c));
                     b.className = 'decision-choice';
+                    b.disabled = busy.has(m.id);
                     return b;
                 }));
             }
             el.append(choices);
+        } else if (['job_proposal', 'rule_proposal'].includes(m.type) && meta.status && meta.status !== 'pending') {
+            const status = document.createElement('div');
+            status.className = 'decision-resolved';
+            status.textContent = { accepted: 'Accepted', dismissed: 'Dismissed', activated: 'Activated', drafted: 'Added to drafts' }[meta.status] || meta.status;
+            el.append(status);
         }
         if (open.has(m.id)) {
             const actions = document.createElement('div');
@@ -130,6 +144,11 @@
         const list = byId('inbox-list');
         const panel = byId('inbox-panel');
         const scroll = panel.scrollTop;
+        // The rows being looked at stay where they are, also when a message arrives above them
+        const at = el => el.getBoundingClientRect().top;
+        const before = drawn?.view === view ? [...list.querySelectorAll('.inbox-item')].map(el => [el.dataset.id, at(el), el.offsetHeight]) : [];
+        const top = panel.getBoundingClientRect().top;
+        drawn = { view, json: JSON.stringify(items) };
         byId('inbox-unread').classList.toggle('active', view === 'unread');
         byId('inbox-all').classList.toggle('active', view === 'all');
         byId('inbox-named').classList.toggle('active', view === 'named');
@@ -148,6 +167,12 @@
         }
         list.append(...shown.map(row));
         panel.scrollTop = scroll;
+        const now = new Map([...list.querySelectorAll('.inbox-item')].map(el => [el.dataset.id, el]));
+        const stay = before.find(([id, y, height]) => y + height > top + 50 && now.has(id));
+        if (stay) {
+            panel.scrollTop += at(now.get(stay[0])) - stay[1];
+            if (Math.abs(at(now.get(stay[0])) - stay[1]) > 2) movedAt = performance.now();
+        }
     }
 
     async function jump(m, reply) {
@@ -166,16 +191,18 @@
         byId('inbox-toggle').classList.remove('active');
         keep.clear();
         open.clear();
+        drawn = null;
     }
 
     function toggleInbox() {
         if (isOpen()) { closeInbox(); return; }
         closeMobileOverlays('inbox');
-        view = 'unread';
+        if (view !== 'unread') { view = 'unread'; items = []; }
         byId('inbox-panel').classList.remove('hidden');
         byId('inbox-toggle').classList.add('active');
         byId('inbox-panel').scrollTop = 0;
         draw();
+        drawn = null;  // the first answer from the server starts at the top
         load();
     }
 
@@ -186,5 +213,17 @@
     };
     window.toggleInbox = toggleInbox;
     window.closeInbox = closeInbox;
-    for (const type of ['settings', 'message', 'delete', 'edit', 'inbox']) Hub.on(type, loadSoon);
+    // Rows that only stay because they were read here: the server does not send them again
+    function changed(e) {
+        const old = e.message && keep.get(e.message.id);
+        if (old) { keep.set(old.id, { ...e.message, reply_quote: old.reply_quote, unread: false }); drawn = null; }
+    }
+    function gone(e) {
+        for (const m of [...keep.values()]) {
+            if (e.type === 'clear' ? !e.channel || e.channel === (m.channel || 'general') : (e.ids || []).includes(m.id)) { keep.delete(m.id); drawn = null; }
+        }
+    }
+    for (const type of ['edit', 'message_update']) Hub.on(type, changed);
+    for (const type of ['delete', 'clear']) Hub.on(type, gone);
+    for (const type of ['settings', 'message', 'message_update', 'delete', 'clear', 'edit', 'inbox']) Hub.on(type, loadSoon);
 })();

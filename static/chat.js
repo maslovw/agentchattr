@@ -4715,6 +4715,7 @@ async function resolveDecision(msgId, choice) {
             // Restore buttons on failure
             buttons.forEach(btn => { btn.style.opacity = ''; btn.style.pointerEvents = ''; });
         }
+        return res.ok;
     } catch (e) {
         console.error('Decision resolve error:', e);
         buttons.forEach(btn => { btn.style.opacity = ''; btn.style.pointerEvents = ''; });

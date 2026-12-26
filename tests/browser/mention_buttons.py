@@ -86,7 +86,9 @@ def check(page, tap, phone, shots):
     # None clears everything, also after a reload
     tap(none)
     assert picked(page) == [] and none.inner_text() == 'None'
-    page.reload(); page.wait_for_function("typeof applyAgentConfig === 'function'"); page.evaluate(AGENTS, {})
+    page.reload(); page.wait_for_function("typeof applyAgentConfig === 'function'")
+    page.wait_for_timeout(800)  # the server's own agent list comes first, or it wipes the made-up ones (seen in WebKit)
+    page.evaluate(AGENTS, {})
     assert picked(page) == []
     check_sending(page, tap, btn, none)
     if phone:

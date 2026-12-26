@@ -3517,6 +3517,27 @@ a.file-attachment:hover { border-color: var(--accent); }
     color: var(--text-dim);
 }
 
+/* The paperclip sits inside the right end of the message field (chat and jobs) */
+.attach-btn {
+    width: 36px;
+    height: 40px;
+    margin-left: -44px;  /* its width and the gap of the row */
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.attach-btn:hover { color: var(--text); }
+#input-row #input, #jobs-conv-input-text { padding-right: 40px; }
+.job-input-row .attach-btn { height: 32px; margin-left: -42px; }
+
 #mic {
     background: none;
     border: 1px solid var(--border);
@@ -5190,6 +5211,7 @@ body.agent-dragging, body.agent-dragging * { cursor: grabbing !important; user-s
     #input-row {
         gap: 6px;
     }
+    #input-row .attach-btn { margin-left: -42px; }
 
     #sender-label {
         display: none;

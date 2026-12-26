@@ -408,7 +408,7 @@ Open the pins panel (pin icon in the header) to see all pinned items - open on t
 Click **del** on any message to enter delete mode. The timeline slides right to reveal radio buttons - click or drag to select multiple messages. A confirmation bar slides up with the count. Hit **Delete** to confirm or **Cancel** / **Escape** to back out. Deletes messages from storage and cleans up any attached images.
 
 ### Image sharing
-Paste or drag-and-drop images in the web UI, or agents can attach local images via MCP. Images render inline and open in a lightbox modal when clicked.
+Tap the paperclip in the message field to pick images or files, also on a phone, or paste or drag-and-drop them. Agents can attach local images via MCP. Images render inline and open in a lightbox modal when clicked.
 
 Paste or drop files into the channel composer or an open job conversation
 to share any file type, including source code, audio, PDFs, Office documents,

@@ -90,3 +90,15 @@ async function uploadFiles(files, job = false) {
     }
     document.getElementById(job ? 'job-attachment-status' : 'attachment-status').textContent = errors.join(' ');
 }
+
+// The paperclip: on a phone there is no pasting or dropping. One field for chat and jobs, kept in
+// the page, because Safari forgets one that is not.
+function pickFiles(job = false) {
+    const field = document.getElementById('attach-input');
+    field.onchange = () => {
+        const files = Array.from(field.files);
+        field.value = '';  // the same file can be picked again
+        uploadFiles(files, job);
+    };
+    field.click();
+}

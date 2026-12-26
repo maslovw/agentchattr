@@ -89,7 +89,7 @@ def check(page, press, name, ids, shots):
 def main():
     shots = sys.argv[1] if len(sys.argv) > 1 else None
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = getattr(p, os.environ.get("BROWSER", "chromium")).launch()
         for name in ('phone', 'small phone', 'desktop'):
             with tempfile.TemporaryDirectory() as tmp:
                 ids = seed(Path(tmp))
@@ -107,7 +107,7 @@ def main():
                         except OSError:
                             time.sleep(.25)
                     phone = name != 'desktop'
-                    ctx = browser.new_context(**({**p.devices['Pixel 7'], **({'viewport': {'width': 360, 'height': 640}} if name == 'small phone' else {})}
+                    ctx = browser.new_context(**({**p.devices[os.environ.get('PHONE', 'Pixel 7')], **({'viewport': {'width': 360, 'height': 640}} if name == 'small phone' else {})}
                                                  if phone else {'viewport': {'width': 1280, 'height': 800}}))
                     ctx.add_init_script("localStorage.setItem('help_seen', '1')")
                     page = ctx.new_page()

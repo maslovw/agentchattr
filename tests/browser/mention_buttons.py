@@ -3,6 +3,7 @@
 Run an isolated Agentchattr server, then: python tests/browser/mention_buttons.py http://127.0.0.1:PORT [SHOT_DIR]
 Agents are put into the page only; what would be sent is caught in the page.
 """
+import os
 import sys
 
 from playwright.sync_api import sync_playwright
@@ -114,9 +115,9 @@ def check(page, tap, phone, shots):
 def main():
     base, shots = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = getattr(p, os.environ.get("BROWSER", "chromium")).launch()
         for phone in (True, False):
-            ctx = browser.new_context(**(p.devices['Pixel 7'] if phone else {'viewport': {'width': 1280, 'height': 800}}))
+            ctx = browser.new_context(**(p.devices[os.environ.get('PHONE', 'Pixel 7')] if phone else {'viewport': {'width': 1280, 'height': 800}}))
             ctx.add_init_script("localStorage.setItem('help_seen', '1')")
             page = ctx.new_page()
             errors = []

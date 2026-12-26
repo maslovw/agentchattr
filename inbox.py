@@ -1,4 +1,6 @@
-"""Messages for one person: who tagged them or replied to them, and which of those are still unread.
+"""Messages for one person: who tagged them, replied to them or asked something with buttons, and which are still unread.
+
+Messages that only name them, without the @, are kept apart: there are far too many of them to count.
 
 What has been read is kept here and not in the browser, so phone and computer show the same.
 """
@@ -8,6 +10,16 @@ import os
 import re
 import threading
 from pathlib import Path
+
+
+def _buttons(m: dict) -> bool | None:
+    """True: this message has buttons that wait for an answer. False: they have been answered. None: it has none."""
+    meta = m.get("metadata") or {}
+    if m.get("type") == "decision" and meta.get("choices"):
+        return not meta.get("resolved")
+    if m.get("type") in ("job_proposal", "rule_proposal"):
+        return meta.get("status", "pending") == "pending"
+    return None
 
 
 class Inbox:
@@ -37,10 +49,12 @@ class Inbox:
             self._save()
         return self._read[who]
 
-    def messages(self, name: str) -> list[dict]:
-        """Every message for this person, oldest first, each with "unread". Their own reply to one makes it read."""
+    def messages(self, name: str, named: bool = False) -> list[dict]:
+        """Every message for this person, oldest first, each with "unread". Their own reply to one makes it read,
+        and so does an answer with its buttons. With named=True: the others, whose text has the name without the @."""
         who = name.lower()
         tag = re.compile(rf"(?<![\w@-])@{re.escape(name)}(?![\w-])", re.IGNORECASE)
+        plain = re.compile(rf"(?<![\w@/.-]){re.escape(name)}(?![\w@])", re.IGNORECASE)
         msgs = self._store.get_since(-1)
         with self._lock:
             state = self._state(who, msgs)
@@ -54,8 +68,11 @@ class Inbox:
         for m in msgs:
             if m["id"] in own or m.get("type") in ("system", "join"):
                 continue
-            if m.get("reply_to") in own or tag.search(m.get("text", "")):
-                out.append({**m, "unread": m["id"] > upto and m["id"] not in ids and m["id"] not in answered})
+            text, waiting = m.get("text", ""), _buttons(m)
+            mine = m.get("reply_to") in own or waiting is not None or bool(tag.search(text))
+            if not mine and named and plain.search(text) or mine and not named:
+                unread = m["id"] > upto and m["id"] not in ids and m["id"] not in answered and waiting is not False
+                out.append({**m, "unread": unread})
         return out
 
     def mark_read(self, name: str, ids: list[int]):

@@ -1244,6 +1244,7 @@ main#timeline {
     top: 0;
     z-index: 1;
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     padding: 8px 12px;
     background: var(--bg-header);
@@ -1263,6 +1264,7 @@ main#timeline {
     cursor: pointer;
     touch-action: manipulation;
 }
+@media (max-width: 480px) { .inbox-header { padding: 8px; gap: 5px; } .inbox-header button { padding: 0 8px; } }
 .inbox-header button.active { background: color-mix(in srgb, var(--text) 16%, transparent); color: var(--text); }
 .inbox-header button:disabled { opacity: 0.4; cursor: default; }
 #inbox-read-all { margin-left: auto; }
@@ -1281,6 +1283,8 @@ main#timeline {
 .inbox-text > :first-child { margin-top: 0; }
 .inbox-text pre { overflow-x: auto; }
 .inbox-actions { display: flex; gap: 6px; margin-top: 8px; }
+.inbox-item .decision-choices { margin-top: 8px; padding-top: 0; border-top: none; }
+.inbox-item .decision-choice { min-height: 32px; touch-action: manipulation; }
 
 .pins-header {
     display: flex;

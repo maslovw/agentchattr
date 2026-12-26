@@ -33,6 +33,8 @@ def seed(folder):
     for i in range(900):
         add('codex', f'talk {i}')
     ids['tag'] = add('agy', '@user <img src=x onerror="window.hacked=1"> done')
+    ids['card'] = add('agy', 'Which one shall I take?', type='decision', metadata={'choices': ['The first', 'The second'], 'resolved': False})
+    ids['named'] = add('codex', 'this waits for User and nobody else')
     (folder / 'agentchattr_log.jsonl').write_text('\n'.join(map(json.dumps, out)) + '\n')
     (folder / 'settings.json').write_text(json.dumps({'username': 'user', 'channels': ['general', 'misc']}))
     return ids
@@ -40,15 +42,32 @@ def seed(folder):
 
 def check(page, press, name, ids, shots):
     badge, panel = page.locator('#inbox-badge'), page.locator('#inbox-panel')
-    page.wait_for_function("document.getElementById('inbox-badge').textContent === '3'")
+    page.wait_for_function("document.getElementById('inbox-badge').textContent === '4'")
     icon, number = page.locator('#inbox-toggle').bounding_box(), badge.bounding_box()
     assert abs(icon['x'] + icon['width'] - number['x'] - number['width']) < 12 and abs(icon['y'] - number['y']) < 12, 'the number is not on its button'
     press(page.locator('#inbox-toggle'))
     page.wait_for_selector('.inbox-item')
     page.wait_for_timeout(400)  # until it has slid open: WebKit gives no text for something 0px high
     order = "[...document.querySelectorAll('.inbox-item')].map(e => +e.dataset.id)"
-    assert page.evaluate(order) == [ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
+    assert page.evaluate(order) == [ids['card'], ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
     item = lambda k: page.locator(f'.inbox-item[data-id="{ids[k]}"]')
+    if shots:
+        page.screenshot(path=f'{shots}/inbox-{name}-card.png')
+    # only the name, without the @: a list of its own that the number does not count
+    press(page.locator('#inbox-named')); page.wait_for_timeout(500)
+    assert page.evaluate(order) == [ids['named']] and item('named').evaluate("e => e.classList.contains('unread')")
+    assert badge.inner_text() == '4'
+    if shots:
+        page.screenshot(path=f'{shots}/inbox-{name}-named.png')
+    press(page.locator('#inbox-read-all')); page.wait_for_timeout(500)
+    assert page.locator('.inbox-item.unread').count() == 0 and badge.inner_text() == '4'
+    # answered right here: it leaves the list, and the chat has the answer
+    press(page.locator('#inbox-unread')); page.wait_for_timeout(500)
+    press(item('card').get_by_text('The second'))
+    page.wait_for_function("document.getElementById('inbox-badge').textContent === '3'")
+    page.wait_for_timeout(500)
+    assert page.evaluate(order) == [ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
+    assert 'You chose: The second' in page.locator(f".message[data-id='{ids['card']}']").text_content()
     assert 'how is it going?' in item('answer').inner_text() and '#misc' in item('answer').inner_text()
     assert item('answer').locator('.inbox-text').bounding_box()['height'] < 75
     assert page.evaluate("window.hacked") is None
@@ -77,7 +96,7 @@ def check(page, press, name, ids, shots):
     page.evaluate("cancelReply()")
     # everything, then all read
     press(page.locator('#inbox-toggle')); press(page.locator('#inbox-all')); page.wait_for_timeout(500)
-    assert len(page.evaluate(order)) == 3 and page.locator('.inbox-item.unread').count() == 1
+    assert len(page.evaluate(order)) == 4 and page.locator('.inbox-item.unread').count() == 1
     press(page.locator('#inbox-read-all'))
     badge.wait_for(state='hidden')
     page.wait_for_timeout(500)

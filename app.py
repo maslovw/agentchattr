@@ -1857,11 +1857,13 @@ def _person(request: Request) -> str:
 
 
 @app.get("/api/inbox")
-async def get_inbox(request: Request, all: bool = False):
-    """Messages that tag this person or reply to them, newest first: the unread ones, or the newest 100."""
+async def get_inbox(request: Request, all: bool = False, named: bool = False):
+    """Messages that tag this person, reply to them or have buttons, newest first: the unread ones, or the newest 100.
+    named: instead the newest 100 that only have the name in the text, without the @. They never count as unread here."""
     msgs = inbox.messages(_person(request))[::-1]
     unread = [m for m in msgs if m["unread"]]
-    return {"unread": len(unread), "messages": store.with_reply_quotes(msgs[:100] if all else unread)}
+    shown = inbox.messages(_person(request), named=True)[::-1][:100] if named else msgs[:100] if all else unread
+    return {"unread": len(unread), "messages": store.with_reply_quotes(shown)}
 
 
 @app.post("/api/inbox/read")

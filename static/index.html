@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#14141f">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>agentchattr</title>
-    <link rel="stylesheet" href="/static/style.css?v=267">
+    <link rel="stylesheet" href="/static/style.css?v=268">
     <link rel="stylesheet" href="/static/sessions.css?v=223">
     <link rel="stylesheet" href="/static/jobs.css?v=225">
     <link rel="icon" href="/static/favicon.ico">
@@ -167,8 +167,9 @@
 
         <div id="inbox-panel" class="hidden">
             <div class="inbox-header">
-                <button type="button" id="inbox-unread" onclick="showInbox(false)">Unread</button>
-                <button type="button" id="inbox-all" onclick="showInbox(true)">All</button>
+                <button type="button" id="inbox-unread" onclick="showInbox('unread')">Unread</button>
+                <button type="button" id="inbox-all" onclick="showInbox('all')">All</button>
+                <button type="button" id="inbox-named" onclick="showInbox('named')" title="Messages with your name, without the @">My name</button>
                 <button type="button" id="inbox-read-all" onclick="markInboxRead()">Mark all read</button>
             </div>
             <div id="inbox-list"></div>
@@ -430,6 +431,6 @@
     <script src="/static/direct-command.js?v=1"></script>
     <script src="/static/agent-order.js?v=1"></script>
     <script src="/static/chat.js?v=285"></script>
-    <script src="/static/inbox.js?v=1"></script>
+    <script src="/static/inbox.js?v=2"></script>
 </body>
 </html>

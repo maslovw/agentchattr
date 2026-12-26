@@ -1,9 +1,10 @@
-/* Messages for you: whoever tagged you or replied to you. Read here, or jump to the place in the
+/* Messages for you: whoever tagged you, replied to you or asked you something with buttons. "My name" lists
+   the messages that only name you, without the @; the number does not count them. Read here, or jump to the place in the
    chat. What is read is kept on the server (inbox.py), so phone and computer show the same. */
 (function () {
     'use strict';
     const byId = id => document.getElementById(id);
-    let showAll = false;
+    let view = 'unread';      // or 'all', 'named'
     let items = [];
     const open = new Set();   // whole text shown
     const keep = new Map();   // read while the list is open: they stay until it is closed
@@ -16,7 +17,7 @@
         const mine = ++latest;
         let data;
         try {
-            const res = await fetch(`/api/inbox${showAll ? '?all=1' : ''}`, { headers: { 'X-Session-Token': window.SESSION_TOKEN } });
+            const res = await fetch(`/api/inbox${view === 'unread' ? '' : `?${view}=1`}`, { headers: { 'X-Session-Token': window.SESSION_TOKEN } });
             if (!res.ok) return;
             data = await res.json();
         } catch (e) { return; }  // offline: the next message or reconnect tries again
@@ -26,7 +27,7 @@
         badge.textContent = data.unread > 99 ? '99+' : data.unread;
         badge.classList.toggle('hidden', !data.unread);
         byId('inbox-unread').textContent = data.unread ? `Unread (${data.unread})` : 'Unread';
-        byId('inbox-read-all').disabled = !data.unread;
+        byId('inbox-read-all').disabled = !(view === 'named' ? items.some(m => m.unread) : data.unread);
         if (isOpen()) draw();
     }
 
@@ -62,6 +63,13 @@
         return b;
     }
 
+    async function answer(m, choice, choices) {
+        choices.querySelectorAll('button').forEach(b => { b.disabled = true; });
+        await window.resolveDecision(m.id, choice);
+        choices.querySelectorAll('button').forEach(b => { b.disabled = false; });  // in case it failed
+        load();
+    }
+
     function row(m) {
         const el = document.createElement('div');
         el.className = `inbox-item${m.unread ? ' unread' : ''}${open.has(m.id) ? ' open' : ''}`;
@@ -85,6 +93,21 @@
         text.innerHTML = renderMarkdown(m.text || '');
         if (!m.text && m.attachments?.length) text.textContent = 'Attachment';
         el.append(text);
+        const meta = m.metadata || {};
+        if (m.type === 'decision' && meta.choices?.length) {
+            const choices = document.createElement('div');
+            choices.className = 'decision-choices';
+            if (meta.resolved) {
+                choices.innerHTML = `<div class="decision-resolved">You chose: <strong>${escapeHtml(meta.chosen || '')}</strong></div>`;
+            } else {
+                choices.append(...meta.choices.map(c => {
+                    const b = button(c, () => answer(m, c, choices));
+                    b.className = 'decision-choice';
+                    return b;
+                }));
+            }
+            el.append(choices);
+        }
         if (open.has(m.id)) {
             const actions = document.createElement('div');
             actions.className = 'inbox-actions';
@@ -107,15 +130,20 @@
         const list = byId('inbox-list');
         const panel = byId('inbox-panel');
         const scroll = panel.scrollTop;
-        byId('inbox-unread').classList.toggle('active', !showAll);
-        byId('inbox-all').classList.toggle('active', showAll);
+        byId('inbox-unread').classList.toggle('active', view === 'unread');
+        byId('inbox-all').classList.toggle('active', view === 'all');
+        byId('inbox-named').classList.toggle('active', view === 'named');
         const known = new Set(items.map(m => m.id));
         const shown = [...items, ...[...keep.values()].filter(m => !known.has(m.id))].sort((a, b) => b.id - a.id);
         list.innerHTML = '';
         if (!shown.length) {
             const empty = document.createElement('div');
             empty.className = 'inbox-empty';
-            empty.textContent = showAll ? 'Nobody has written to you yet.' : 'Nothing unread. Messages show up here when someone tags you or replies to you.';
+            empty.textContent = {
+                unread: 'Nothing unread. Messages show up here when someone tags you, replies to you or asks you something with buttons.',
+                all: 'Nobody has written to you yet.',
+                named: 'Nobody has named you without the @ yet.',
+            }[view];
             list.append(empty);
         }
         list.append(...shown.map(row));
@@ -143,7 +171,7 @@
     function toggleInbox() {
         if (isOpen()) { closeInbox(); return; }
         closeMobileOverlays('inbox');
-        showAll = false;
+        view = 'unread';
         byId('inbox-panel').classList.remove('hidden');
         byId('inbox-toggle').classList.add('active');
         byId('inbox-panel').scrollTop = 0;
@@ -151,12 +179,12 @@
         load();
     }
 
-    window.showInbox = all => { showAll = all; items = []; load(); };
+    window.showInbox = v => { view = v; items = []; keep.clear(); load(); };
     window.markInboxRead = async () => {
-        if (showAll) { showAll = false; await load(); }  // "All" has only the newest 100, unread ones may be older
+        if (view === 'all') { view = 'unread'; await load(); }  // "All" has only the newest 100, unread ones may be older
         markRead(items.filter(m => m.unread).map(m => m.id));
     };
     window.toggleInbox = toggleInbox;
     window.closeInbox = closeInbox;
-    for (const type of ['settings', 'message', 'delete', 'inbox']) Hub.on(type, loadSoon);
+    for (const type of ['settings', 'message', 'delete', 'edit', 'inbox']) Hub.on(type, loadSoon);
 })();

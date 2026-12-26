@@ -395,6 +395,8 @@ Per-agent notification sounds play when a message arrives while the chat window 
 
 Unread indicators keep you oriented across the UI - channel tabs show unread counts when new messages arrive, the scroll-to-bottom arrow displays an unread badge when you're scrolled up, and the rules panel badge shows unseen proposals awaiting review.
 
+The tray button at the top lists the messages for you: whoever tagged you, replied to you, or asked something with buttons. You can answer with the buttons right there. **My name** lists the messages that only name you, without the @; the number on the button does not count those.
+
 A small update pill appears in the channel bar when a newer release is available on GitHub. It links to the releases page and can be dismissed (stays hidden until the next release). Forks see "Upstream update available" instead. The check runs once on page load with a 30-minute server-side cache, and stays hidden if anything is uncertain.
 
 ### Pinned messages

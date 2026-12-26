@@ -9,6 +9,8 @@
     const open = new Set();   // whole text shown
     const keep = new Map();   // read while the list is open: they stay until it is closed
     const busy = new Set();   // answers on their way
+    const swiped = new Set(); // swiped away, the server does not know it yet
+    let finger = null;        // the row that is being swiped; nothing is redrawn meanwhile
     let drawn = null;         // what the list shows: { view, json }
     let movedAt = -1e9;       // when the rows last moved by themselves
     let timer = null;
@@ -26,6 +28,7 @@
         } catch (e) { return; }  // offline: the next message or reconnect tries again
         if (mine !== latest) return;
         items = data.messages;
+        hideSwiped();
         const badge = byId('inbox-badge');
         badge.textContent = data.unread > 99 ? '99+' : data.unread;
         badge.classList.toggle('hidden', !data.unread);
@@ -42,14 +45,85 @@
     }
 
     async function markRead(ids) {
+        let ok = false;
         try {
-            await fetch('/api/inbox/read', {
+            ok = (await fetch('/api/inbox/read', {
                 method: 'POST',
                 headers: { 'X-Session-Token': window.SESSION_TOKEN, 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ids }),
-            });
+            })).ok;
         } catch (e) { /* stays unread */ }
+        for (const id of ids) swiped.delete(id);
         load();
+        return ok;
+    }
+
+    function hideSwiped() {
+        if (view === 'unread') items = items.filter(m => !swiped.has(m.id));
+        else for (const m of items) if (swiped.has(m.id)) m.unread = false;
+    }
+
+    // Swipe an unread message to the left: it is read. Up and down still scrolls (touch-action in style.css).
+    function swipe(el, m) {
+        let from = null, dx = 0, block = false;
+        const settle = (x, then) => {
+            el.style.transition = 'transform 0.18s ease-out';
+            el.style.transform = x;
+            setTimeout(then, 190);
+        };
+        const free = () => { finger = null; if (isOpen()) draw(); };
+        const back = () => settle('', free);
+        el.addEventListener('pointerdown', e => {
+            block = false;
+            if (e.pointerType !== 'touch' || !e.isPrimary || finger || !m.unread) return;
+            from = { x: e.clientX, y: e.clientY, at: e.timeStamp, id: e.pointerId };
+            dx = 0;
+        });
+        el.addEventListener('pointermove', e => {
+            if (!from || e.pointerId !== from.id) return;
+            const x = e.clientX - from.x, y = e.clientY - from.y;
+            if (finger !== el) {
+                if (Math.hypot(x, y) < 10) return;
+                if (finger || x > 0 || Math.abs(x) < Math.abs(y) * 1.2) { from = null; return; }
+                finger = el;
+                block = true;
+                el.style.transition = 'none';
+            }
+            dx = Math.min(0, x);
+            el.style.transform = `translateX(${dx}px)`;
+            el.classList.toggle('far', dx < -el.offsetWidth * 0.35);
+        });
+        el.addEventListener('pointerup', e => {
+            if (!from || e.pointerId !== from.id) return;
+            const quick = dx < -50 && -dx / (e.timeStamp - from.at) > 0.6;
+            from = null;
+            if (finger !== el) return;
+            if (dx < -el.offsetWidth * 0.35 || quick) away();
+            else back();
+        });
+        el.addEventListener('pointercancel', () => { from = null; if (finger === el) back(); });
+        el.addEventListener('click', e => { if (block) { e.stopPropagation(); e.preventDefault(); block = false; } }, true);
+
+        function away() {
+            swiped.add(m.id);
+            el.classList.add('far');
+            const done = async () => {
+                hideSwiped();
+                free();
+                if (await markRead([m.id])) return;
+                m.unread = true;  // it did not arrive: the message comes back
+                if (!items.some(x => x.id === m.id)) items = [...items, m];
+                drawn = null;
+                if (isOpen()) draw();
+            };
+            if (view !== 'unread') { settle('', done); return; }
+            settle('translateX(-100%)', () => {
+                el.style.height = `${el.offsetHeight}px`;
+                el.offsetHeight;
+                el.classList.add('gone');
+                setTimeout(done, 160);
+            });
+        }
     }
 
     function when(m) {
@@ -137,10 +211,12 @@
             }
             draw();
         };
+        if (m.unread) swipe(el, m);
         return el;
     }
 
     function draw() {
+        if (finger) return;       // when the finger is done
         const list = byId('inbox-list');
         const panel = byId('inbox-panel');
         const scroll = panel.scrollTop;
@@ -191,6 +267,7 @@
         byId('inbox-toggle').classList.remove('active');
         keep.clear();
         open.clear();
+        finger = null;
         drawn = null;
     }
 
@@ -206,7 +283,7 @@
         load();
     }
 
-    window.showInbox = v => { view = v; items = []; keep.clear(); load(); };
+    window.showInbox = v => { view = v; items = []; finger = null; keep.clear(); load(); };
     window.markInboxRead = async () => {
         if (view === 'all') { view = 'unread'; await load(); }  // "All" has only the newest 100, unread ones may be older
         markRead(items.filter(m => m.unread).map(m => m.id));

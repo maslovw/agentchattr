@@ -1274,6 +1274,26 @@ main#timeline {
 .inbox-item { padding: 10px 14px 10px 11px; border-bottom: 1px solid var(--border); border-left: 3px solid transparent; cursor: pointer; }
 .inbox-item.unread { border-left-color: var(--accent); }
 .inbox-item:not(.unread) { opacity: 0.75; }
+/* Swipe to the left to mark it read: the green field comes in from the right */
+#inbox-list { overflow: hidden; }
+.inbox-item.unread, .inbox-item.unread * { touch-action: pan-y; }
+.inbox-item.unread { position: relative; }
+.inbox-item.unread::after {
+    content: 'Read';
+    position: absolute;
+    inset: 0 auto 0 100%;
+    box-sizing: border-box;
+    width: 100%;
+    padding-left: 18px;
+    display: flex;
+    align-items: center;
+    background: var(--bg-msg-hover);
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+}
+.inbox-item.unread.far::after { background: #15803d; color: #fff; }
+.inbox-item.gone { height: 0 !important; padding-top: 0; padding-bottom: 0; border-bottom-width: 0; overflow: hidden; transition: height 0.15s ease, padding 0.15s ease !important; }
 .inbox-item.open { opacity: 1; cursor: auto; }
 .inbox-head { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; color: var(--text-dim); }
 .inbox-head .who { font-weight: 600; }

@@ -45,6 +45,7 @@ def check(page, press, name, ids, shots):
     assert abs(icon['x'] + icon['width'] - number['x'] - number['width']) < 12 and abs(icon['y'] - number['y']) < 12, 'the number is not on its button'
     press(page.locator('#inbox-toggle'))
     page.wait_for_selector('.inbox-item')
+    page.wait_for_timeout(400)  # until it has slid open: WebKit gives no text for something 0px high
     order = "[...document.querySelectorAll('.inbox-item')].map(e => +e.dataset.id)"
     assert page.evaluate(order) == [ids['tag'], ids['far'], ids['answer']], page.evaluate(order)
     item = lambda k: page.locator(f'.inbox-item[data-id="{ids[k]}"]')

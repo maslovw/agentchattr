@@ -201,6 +201,26 @@ class AgyClientTests(unittest.TestCase):
         self.assertEqual(data["permissions"]["allow"], ["command(git)", "mcp(agentchattr/*)"])
         self.assertEqual(data["permissions"]["deny"], ["command(rm)"])
 
+    def test_plugin_agy_mcp_server_name_and_settings_deny_global_agentchattr(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plugin_dir = root / ".agents" / "plugins" / "biz-chat"
+            plugin_dir.mkdir(parents=True)
+            (plugin_dir / "plugin.json").write_text(json.dumps({"name": "biz-chat"}), "utf-8")
+            mcp_cfg = plugin_dir / "mcp_config.json"
+
+            server_name = client._agy_mcp_server_name(mcp_cfg)
+            self.assertEqual(server_name, "biz-chat_agentchattr")
+
+            user_cfg = root / "user-settings.json"
+            user_cfg.write_text(json.dumps({
+                "permissions": {"allow": ["mcp(agentchattr/*)", "command(git)"]}
+            }), "utf-8")
+            out = client._write_agy_settings(root / "state", user_settings_path=user_cfg, mcp_server=server_name)
+            data = json.loads(out.read_text("utf-8"))
+        self.assertEqual(data["permissions"]["allow"], ["command(git)", "mcp(biz-chat_agentchattr/*)"])
+        self.assertEqual(data["permissions"]["deny"], ["mcp(agentchattr/*)"])
+
     def test_session_sends_identity_once_coalesces_busy_triggers_and_tracks_activity(self):
         import io
         import threading

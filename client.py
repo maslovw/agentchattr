@@ -750,8 +750,42 @@ def _configure_agy_mcp(mcp_url: str, token: str, config_path: Path | None = None
     return path
 
 
-def _write_agy_settings(state_dir: Path, user_settings_path: Path | None = None) -> Path:
-    """Write a session-only agy --settings file that pre-approves mcp(agentchattr/*)."""
+def _agy_mcp_server_name(config_path: Path | None) -> str:
+    """Resolve the MCP server name Antigravity assigns to `config_path`.
+
+    Global `~/.gemini/config/mcp_config.json` mounts as `agentchattr`.
+    A workspace plugin (`.../plugins/<name>/mcp_config.json` alongside a
+    `plugin.json`) mounts as `<plugin_name>_agentchattr`.
+    """
+    override = os.environ.get("AGENTCHATTR_AGY_MCP_SERVER", "").strip()
+    if override:
+        return override
+    if config_path is not None:
+        plugin_json = config_path.parent / "plugin.json"
+        if plugin_json.is_file():
+            try:
+                loaded = json.loads(plugin_json.read_text("utf-8"))
+                plugin_name = str((loaded or {}).get("name", "")).strip()
+                if plugin_name:
+                    return f"{plugin_name}_agentchattr"
+            except (OSError, ValueError):
+                pass
+    return "agentchattr"
+
+
+def _write_agy_settings(
+    state_dir: Path,
+    user_settings_path: Path | None = None,
+    *,
+    mcp_server: str = "agentchattr",
+) -> Path:
+    """Write a session-only agy --settings file pre-approving `mcp_server`.
+
+    When using a plugin-scoped MCP server (e.g. `biz-chat_agentchattr`) on a
+    host that also has a global `agentchattr` MCP server for another agent,
+    explicitly deny `mcp(agentchattr/*)` so this client cannot post under the
+    wrong agent's token.
+    """
     src = user_settings_path or (Path.home() / ".gemini" / "antigravity-cli" / "settings.json")
     permissions: dict = {}
     if src.exists():
@@ -762,10 +796,18 @@ def _write_agy_settings(state_dir: Path, user_settings_path: Path | None = None)
         except (OSError, ValueError):
             pass
     allow = list(permissions.get("allow")) if isinstance(permissions.get("allow"), list) else []
-    rule = "mcp(agentchattr/*)"
+    deny = list(permissions.get("deny")) if isinstance(permissions.get("deny"), list) else []
+    rule = f"mcp({mcp_server}/*)"
     if rule not in allow:
         allow.append(rule)
+    if mcp_server != "agentchattr":
+        global_rule = "mcp(agentchattr/*)"
+        allow = [r for r in allow if r != global_rule]
+        if global_rule not in deny:
+            deny.append(global_rule)
     permissions["allow"] = allow
+    if deny:
+        permissions["deny"] = deny
     state_dir.mkdir(parents=True, exist_ok=True)
     out = state_dir / "settings.json"
     out.write_text(json.dumps({"permissions": permissions}, indent=2) + "\n", "utf-8")
@@ -776,12 +818,14 @@ class AgySession:
     """Drives a persistent `agy --input-format stream-json --output-format stream-json` process."""
 
     def __init__(self, proc: subprocess.Popen, builder: PromptBuilder,
-                 reporter: ActivityReporter, name: str, stop: threading.Event):
+                 reporter: ActivityReporter, name: str, stop: threading.Event,
+                 *, mcp_server: str = "agentchattr"):
         self.proc = proc
         self.builder = builder
         self.reporter = reporter
         self.name = name
         self.stop = stop
+        self.mcp_server = mcp_server
         self._cond = threading.Condition()
         self._pending: list[dict] = []
         self._busy = False
@@ -822,7 +866,13 @@ class AgySession:
                 continue
 
             if not self._sent_identity:
-                prompt = f"{_identity(self.name)}\n{_AGY_INSTRUCTIONS}\n\n{prompt}"
+                mcp_note = ""
+                if self.mcp_server and self.mcp_server != "agentchattr":
+                    mcp_note = (
+                        f"\nIMPORTANT: Always call chat_* MCP tools on server '{self.mcp_server}' "
+                        "(never the global 'agentchattr' server, which authenticates as a different agent)."
+                    )
+                prompt = f"{_identity(self.name)}\n{_AGY_INSTRUCTIONS}{mcp_note}\n\n{prompt}"
                 self._sent_identity = True
 
             self.reporter.set(True)
@@ -897,11 +947,13 @@ def run_agy(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
 
     state_dir = ROOT / "data" / "client" / me["name"]
     mcp_override = os.environ.get("AGENTCHATTR_AGY_MCP_CONFIG", "").strip()
-    if mcp_override:
-        _configure_agy_mcp(me["mcp_url"], api.token, config_path=Path(mcp_override).expanduser())
+    mcp_path = Path(mcp_override).expanduser() if mcp_override else None
+    if mcp_path is not None:
+        _configure_agy_mcp(me["mcp_url"], api.token, config_path=mcp_path)
     else:
         _configure_agy_mcp(me["mcp_url"], api.token)
-    settings_path = _write_agy_settings(state_dir)
+    mcp_server = _agy_mcp_server_name(mcp_path)
+    settings_path = _write_agy_settings(state_dir, mcp_server=mcp_server)
 
     cmd = [exe, "--input-format", "stream-json", "--output-format", "stream-json"]
     if "--server" not in extra and "--no-server" not in extra:
@@ -926,7 +978,7 @@ def run_agy(api: Api, me: dict, cwd: Path, extra: list[str]) -> int:
         encoding="utf-8",
         bufsize=1,
     )
-    session = AgySession(proc, builder, reporter, me["name"], stop)
+    session = AgySession(proc, builder, reporter, me["name"], stop, mcp_server=mcp_server)
 
     prev_sigint = signal.getsignal(signal.SIGINT)
 

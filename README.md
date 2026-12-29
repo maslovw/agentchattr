@@ -710,9 +710,14 @@ python wrapper.py claude \
 - `AGENTCHATTR_MCP_HTTP_PORT` - overrides `mcp.http_port`
 - `AGENTCHATTR_MCP_SSE_PORT` - overrides `mcp.sse_port`
 - `AGENTCHATTR_UPLOAD_DIR` - overrides `images.upload_dir`
+- `AGENTCHATTR_BACKEND` - overrides `terminal.backend` on Mac/Linux (`tmux` default, or `herdr`)
 - `AGENTCHATTR_TMUX_SESSION` - overrides `tmux.session` (shared tmux session name on Mac/Linux)
 - `AGENTCHATTR_TMUX_WINDOW` - target tmux window (`@id`, index, or name) for a wrapper
 - `AGENTCHATTR_TMUX_PANE` - target tmux pane (`%id` or index) for a wrapper
+- `AGENTCHATTR_HERDR_SESSION` - overrides `herdr.session` (shared Herdr session name, or `default`)
+- `AGENTCHATTR_HERDR_WORKSPACE` - target Herdr workspace (`w1` or label) for a wrapper
+- `AGENTCHATTR_HERDR_TAB` - target Herdr tab (`w1:t1` or label) for a wrapper
+- `AGENTCHATTR_HERDR_PANE` - target Herdr pane ID (`w1:p2`) for a wrapper
 - `AGENTCHATTR_LOG_LEVEL` - how much the server console shows (default `warning`; use `info` to see every request)
 
 Relative paths resolve against the shell's current directory (not agentchattr's install location), so `./.agentchattr` ends up inside your project folder.
@@ -738,6 +743,25 @@ python wrapper.py codex --no-attach --data-dir ./project-a/.agentchattr --port 8
 python wrapper.py claude --tmux-session swarm --tmux-window agents --no-attach
 python wrapper.py codex  --tmux-session swarm --tmux-window agents --no-attach
 python wrapper.py pi     --tmux-pane %25 --no-attach
+```
+
+**Using Herdr instead of tmux (Mac/Linux single-machine mode).** Pass `--backend herdr` (or set `[terminal] backend = "herdr"` in `config.toml` / `config.local.toml`, `AGENTCHATTR_BACKEND=herdr`, or pass any `--herdr-*` flag) to host agents in one shared [Herdr](https://herdr.dev) session and workspace (one tab per agent by default). Prompts are delivered strictly to the agent's exact Herdr pane ID via `herdr agent prompt` (falling back to `herdr pane send-text` + `enter` for unrecognized CLIs).
+
+- `--backend tmux|herdr` — choose terminal backend (default: `tmux`)
+- `--herdr-session <name>` — shared Herdr session name (default: `agentchattr` or `agentchattr-<slug>`; use `default` for Herdr's default session)
+- `--herdr-workspace <wN|label>` — shared workspace (creates if missing)
+- `--herdr-tab <wN:tN|label>` — target tab (creates if missing; splits a new pane if it already exists and no pane is specified)
+- `--herdr-pane <wN:pN>` — exact pane ID (starts the agent CLI if it is an idle shell, or binds directly if an agent is already running there)
+- `--attach-existing` — force bind-only mode for `--herdr-pane` without launching a command
+
+```bash
+# Default shared Herdr session/workspace (one tab per agent):
+python wrapper.py claude --backend herdr --no-attach
+python wrapper.py codex  --backend herdr --no-attach
+
+# Split panes inside one tab, or bind/launch in an exact pane ID:
+python wrapper.py claude --herdr-session swarm --herdr-tab agents --no-attach
+python wrapper.py pi     --herdr-session swarm --herdr-pane w1:p2 --no-attach
 ```
 
 Server and wrappers share the same `AGENTCHATTR_*` env vars and the same flag names, so a launcher/profile can run multiple isolated instances by passing matching values to each process. If no flags or env vars are set, `config.toml` is used exactly as before - zero change for existing setups.
@@ -868,7 +892,8 @@ LANCLI --> MCP : Bearer token
 | `mcp_proxy.py` | Per-instance MCP proxy that injects the sender identity into tool calls |
 | `wrapper.py` | Cross-platform dispatcher: registration, auto-trigger, heartbeat, activity monitor |
 | `wrapper_windows.py` | Windows: keystroke injection and screen buffer activity detection |
-| `wrapper_unix.py` | Mac/Linux: tmux bracketed-paste injection and pane capture activity detection |
+| `wrapper_unix.py` | Mac/Linux: tmux shared-session hosting, exact-pane bracketed-paste injection, and pane capture activity detection |
+| `wrapper_herdr.py` | Mac/Linux: Herdr shared-session/workspace hosting, exact-pane prompt injection, and pane read activity detection |
 | `config.toml` | Server configuration (agents, ports, routing) |
 | `client.local.toml.example` | Template for the LAN client profiles (`client.local.toml` is gitignored) |
 | `windows/join.bat`, `macos-linux/join.sh` | LAN client launchers |

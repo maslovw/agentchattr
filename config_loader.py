@@ -12,7 +12,9 @@ isolated instances per project without editing the repo's config file.
   AGENTCHATTR_MCP_HTTP_PORT   → mcp.http_port         (int)
   AGENTCHATTR_MCP_SSE_PORT    → mcp.sse_port          (int)
   AGENTCHATTR_UPLOAD_DIR      → images.upload_dir
+  AGENTCHATTR_BACKEND         → terminal.backend      (str: "tmux" | "herdr")
   AGENTCHATTR_TMUX_SESSION    → tmux.session          (str)
+  AGENTCHATTR_HERDR_SESSION   → herdr.session         (str)
 
 Relative paths in env var overrides resolve against the current working
 directory (where the user invoked the command from), not agentchattr's
@@ -33,8 +35,10 @@ _ENV_OVERRIDES = [
     ("AGENTCHATTR_PORT",          "server", "port",       "int"),
     ("AGENTCHATTR_MCP_HTTP_PORT", "mcp",    "http_port",  "int"),
     ("AGENTCHATTR_MCP_SSE_PORT",  "mcp",    "sse_port",   "int"),
-    ("AGENTCHATTR_UPLOAD_DIR",    "images", "upload_dir", "path"),
-    ("AGENTCHATTR_TMUX_SESSION",  "tmux",   "session",    "str"),
+    ("AGENTCHATTR_UPLOAD_DIR",    "images",   "upload_dir", "path"),
+    ("AGENTCHATTR_BACKEND",       "terminal", "backend",    "str"),
+    ("AGENTCHATTR_TMUX_SESSION",  "tmux",     "session",    "str"),
+    ("AGENTCHATTR_HERDR_SESSION", "herdr",    "session",    "str"),
 ]
 
 # Mapping: CLI flag → env var (for apply_cli_overrides)
@@ -44,7 +48,9 @@ CLI_OVERRIDE_FLAGS = [
     ("--mcp-http-port", "AGENTCHATTR_MCP_HTTP_PORT"),
     ("--mcp-sse-port",  "AGENTCHATTR_MCP_SSE_PORT"),
     ("--upload-dir",    "AGENTCHATTR_UPLOAD_DIR"),
+    ("--backend",       "AGENTCHATTR_BACKEND"),
     ("--tmux-session",  "AGENTCHATTR_TMUX_SESSION"),
+    ("--herdr-session", "AGENTCHATTR_HERDR_SESSION"),
 ]
 
 
@@ -134,10 +140,11 @@ def load_config(root: Path | None = None) -> dict:
         if isinstance(local_server, dict):
             config.setdefault("server", {}).update(local_server)
 
-        # Merge [tmux] overrides (e.g. shared tmux session name)
-        local_tmux = local.get("tmux", {})
-        if isinstance(local_tmux, dict):
-            config.setdefault("tmux", {}).update(local_tmux)
+        # Merge [terminal], [tmux], and [herdr] overrides
+        for section in ("terminal", "tmux", "herdr"):
+            local_section = local.get(section, {})
+            if isinstance(local_section, dict):
+                config.setdefault(section, {}).update(local_section)
 
         # Merge [agents] section — local agents are added ONLY if they don't already exist.
         # This protects the "holy trinity" (claude, codex, gemini) from being overridden.

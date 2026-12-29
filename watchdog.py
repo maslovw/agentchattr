@@ -8,6 +8,7 @@ agent's tmux window say. Nothing from the screen is repeated in the chat, only o
 of the fixed reasons below and a reset time.
 """
 
+import os
 import re
 import subprocess
 import threading
@@ -92,16 +93,35 @@ def read_screen(screen: str, now: float | None = None) -> tuple[str, str]:
 
 
 def tmux_screen(names: list[str]) -> str | None:
-    """The visible text of the first of these tmux targets that exists.
+    """The visible text of the first of these terminal targets that exists.
 
-    A target starting with '%' is an exact tmux pane ID (captured directly);
-    any other string is a legacy tmux session name.
+    Supported target formats:
+      - 'herdr:<session>:<pane_id>' (exact Herdr pane read via `herdr pane read`)
+      - '%<N>' (exact tmux pane ID via `tmux capture-pane -t %N`)
+      - '<session_name>' (legacy tmux session name via `tmux capture-pane -t =<name>:`)
     """
     for name in names:
-        target = name if name.startswith("%") else f"={name}:"
+        run_env = None
+        if name.startswith("herdr:"):
+            parts = name.split(":", 2)
+            if len(parts) != 3 or not parts[2]:
+                continue
+            _, sess, pane_id = parts
+            cmd = ["herdr"]
+            if sess:
+                cmd.extend(["--session", sess])
+                if any(k in os.environ for k in ("HERDR_SOCKET_PATH", "HERDR_SESSION", "HERDR_ENV")):
+                    run_env = {
+                        k: v for k, v in os.environ.items()
+                        if k not in ("HERDR_ENV", "HERDR_SESSION", "HERDR_SOCKET_PATH",
+                                     "HERDR_WORKSPACE_ID", "HERDR_TAB_ID", "HERDR_PANE_ID")
+                    }
+            cmd.extend(["pane", "read", pane_id, "--source", "visible"])
+        else:
+            target = name if name.startswith("%") else f"={name}:"
+            cmd = ["tmux", "capture-pane", "-p", "-t", target]
         try:
-            r = subprocess.run(["tmux", "capture-pane", "-p", "-t", target],
-                               capture_output=True, timeout=2)
+            r = subprocess.run(cmd, capture_output=True, timeout=2, env=run_env)
         except (OSError, subprocess.SubprocessError):
             return None
         if r.returncode == 0:

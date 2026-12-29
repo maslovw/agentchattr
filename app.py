@@ -2635,9 +2635,9 @@ async def heartbeat(agent_name: str, request: Request):
             was_active = mcp_bridge._activity.get(current_name, False)
             mcp_bridge.set_active(current_name, active_val)
             _activity_changed = was_active != active_val
-        raw_pane = body.get("tmux_pane")
-        if isinstance(raw_pane, str) and raw_pane.strip():
-            _reported_tmux_pane = raw_pane.strip()
+        raw_target = body.get("screen_target") or body.get("tmux_pane")
+        if isinstance(raw_target, str) and raw_target.strip():
+            _reported_tmux_pane = raw_target.strip()
     except Exception:
         pass  # No body = plain heartbeat
     # Immediately broadcast on activity state change (don't wait for background checker)

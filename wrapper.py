@@ -207,7 +207,19 @@ def _resolve_mcp_inject(agent: str, agent_cfg: dict) -> dict:
 
 
 _AGENT_OVERRIDE_PREFIX = "AGENTCHATTR_AGENT_"
-_AGENT_OVERRIDE_ALLOWED = {"cwd", "mcp_settings_path", "tmux_session", "tmux_window", "tmux_pane"}
+_AGENT_OVERRIDE_ALLOWED = {
+    "cwd",
+    "mcp_settings_path",
+    "backend",
+    "tmux_session",
+    "tmux_window",
+    "tmux_pane",
+    "herdr_session",
+    "herdr_workspace",
+    "herdr_tab",
+    "herdr_pane",
+}
+_VALID_UNIX_BACKENDS = {"tmux", "herdr"}
 
 
 def _apply_agent_env_overrides(agent_cfg: dict, environ) -> dict:
@@ -298,6 +310,117 @@ def _resolve_tmux_target(
             or _build_tmux_session_name(env_map.get("AGENTCHATTR_REPO_SLUG", ""))
         )
     return session, window, pane
+
+
+def _resolve_unix_backend(
+    config: dict,
+    agent_cfg: dict,
+    *,
+    cli_backend: str | None = None,
+    cli_herdr_session: str | None = None,
+    cli_herdr_workspace: str | None = None,
+    cli_herdr_tab: str | None = None,
+    cli_herdr_pane: str | None = None,
+    environ=None,
+) -> str:
+    """Resolve Unix terminal backend: 'tmux' (default) or 'herdr'.
+
+    Precedence: CLI --backend > AGENTCHATTR_BACKEND > per-agent backend >
+    [terminal].backend > implicit 'herdr' if any --herdr-*/AGENTCHATTR_HERDR_*/
+    per-agent herdr_* option is set > 'tmux'.
+    """
+    env_map = os.environ if environ is None else environ
+    explicit = (
+        _clean_tmux_value(cli_backend)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_BACKEND"))
+        or _clean_tmux_value(agent_cfg.get("backend"))
+        or _clean_tmux_value(config.get("terminal", {}).get("backend"))
+    )
+    if explicit:
+        backend = explicit.lower()
+        if backend not in _VALID_UNIX_BACKENDS:
+            raise ValueError(
+                f"Unknown terminal backend {explicit!r}. "
+                f"Valid backends: {', '.join(sorted(_VALID_UNIX_BACKENDS))}"
+            )
+        return backend
+
+    herdr_hint = any(
+        _clean_tmux_value(v)
+        for v in (
+            cli_herdr_session,
+            cli_herdr_workspace,
+            cli_herdr_tab,
+            cli_herdr_pane,
+            env_map.get("AGENTCHATTR_HERDR_SESSION"),
+            env_map.get("AGENTCHATTR_HERDR_WORKSPACE"),
+            env_map.get("AGENTCHATTR_HERDR_TAB"),
+            env_map.get("AGENTCHATTR_HERDR_PANE"),
+            agent_cfg.get("herdr_session"),
+            agent_cfg.get("herdr_workspace"),
+            agent_cfg.get("herdr_tab"),
+            agent_cfg.get("herdr_pane"),
+        )
+    )
+    return "herdr" if herdr_hint else "tmux"
+
+
+def _resolve_herdr_target(
+    config: dict,
+    agent_cfg: dict,
+    *,
+    cli_session: str | None = None,
+    cli_workspace: str | None = None,
+    cli_tab: str | None = None,
+    cli_pane: str | None = None,
+    environ=None,
+) -> tuple[str | None, str | None, str | None, str | None]:
+    """Resolve (session, workspace, tab, pane) for Herdr.
+
+    Precedence: CLI flag > AGENTCHATTR_HERDR_* env > per-agent config > [herdr].*
+    > default shared session/workspace (`agentchattr` or `agentchattr-<slug>`).
+
+    When running inside Herdr (`HERDR_ENV=1`) and targeting an explicit pane/tab/
+    workspace without an explicit session override, uses the current `HERDR_SESSION`
+    (or None for inherited socket context).
+    """
+    env_map = os.environ if environ is None else environ
+    herdr_cfg = config.get("herdr", {}) if isinstance(config.get("herdr"), dict) else {}
+
+    workspace = (
+        _clean_tmux_value(cli_workspace)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_HERDR_WORKSPACE"))
+        or _clean_tmux_value(agent_cfg.get("herdr_workspace"))
+        or _clean_tmux_value(herdr_cfg.get("workspace"))
+    )
+    tab = (
+        _clean_tmux_value(cli_tab)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_HERDR_TAB"))
+        or _clean_tmux_value(agent_cfg.get("herdr_tab"))
+    )
+    pane = (
+        _clean_tmux_value(cli_pane)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_HERDR_PANE"))
+        or _clean_tmux_value(agent_cfg.get("herdr_pane"))
+    )
+    explicit_session = (
+        _clean_tmux_value(cli_session)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_HERDR_SESSION"))
+        or _clean_tmux_value(agent_cfg.get("herdr_session"))
+    )
+    default_cfg_session = _clean_tmux_value(herdr_cfg.get("session"))
+    inside_herdr = env_map.get("HERDR_ENV") == "1"
+
+    if explicit_session:
+        session = explicit_session
+    elif inside_herdr and (pane or tab or workspace):
+        session = _clean_tmux_value(env_map.get("HERDR_SESSION"))
+    else:
+        session = (
+            default_cfg_session
+            or _build_tmux_session_name(env_map.get("AGENTCHATTR_REPO_SLUG", ""))
+        )
+    return session, workspace, tab, pane
 
 
 def _get_server_url(mcp_cfg: dict, transport: str) -> str:
@@ -711,8 +834,16 @@ def main():
     parser.add_argument("--tmux-session",  default=None, help="Shared tmux session name (or $id)")
     parser.add_argument("--tmux-window",   default=None, help="Target tmux window (@id, index, or name)")
     parser.add_argument("--tmux-pane",     default=None, help="Target tmux pane (%%id or index)")
+    parser.add_argument("--backend",       default=None, choices=sorted(_VALID_UNIX_BACKENDS),
+                        help="Unix terminal backend: tmux (default) or herdr")
+    parser.add_argument("--herdr-session",   default=None, help="Shared herdr session name (or 'default')")
+    parser.add_argument("--herdr-workspace", default=None, help="Target herdr workspace (id like w1, or label)")
+    parser.add_argument("--herdr-tab",       default=None, help="Target herdr tab (id like w1:t1, or label)")
+    parser.add_argument("--herdr-pane",      default=None, help="Target herdr pane id (e.g. w1:p2)")
+    parser.add_argument("--attach-existing", action="store_true",
+                        help="Bind directly to an existing herdr pane without launching the CLI")
     parser.add_argument("--no-attach", "--detach", dest="no_attach", action="store_true",
-                        help="Stay detached (do not call tmux attach-session; automatic inside tmux)")
+                        help="Stay detached (do not attach to tmux/herdr; automatic when already inside)")
     args, extra = parser.parse_known_args()
 
     agent = args.agent
@@ -871,22 +1002,44 @@ def main():
     print(f"  @{assigned_name} mentions auto-inject MCP reads")
     print(f"  Starting {command} in {cwd}...\n")
 
-    _tmux_pane_ref = None
+    unix_backend = "tmux"
     if sys.platform != "win32":
-        from wrapper_unix import PaneRef, TmuxTarget, get_activity_checker, run_agent
-        _tmux_pane_ref = PaneRef()
+        try:
+            unix_backend = _resolve_unix_backend(
+                config,
+                agent_cfg,
+                cli_backend=args.backend,
+                cli_herdr_session=args.herdr_session,
+                cli_herdr_workspace=args.herdr_workspace,
+                cli_herdr_tab=args.herdr_tab,
+                cli_herdr_pane=args.herdr_pane,
+                environ=os.environ,
+            )
+        except ValueError as exc:
+            print(f"  Error: {exc}")
+            sys.exit(1)
 
-    def _current_tmux_pane() -> str | None:
-        return _tmux_pane_ref.pane_id if _tmux_pane_ref is not None else None
+    _screen_target_fn = lambda: None
+    _tmux_pane_ref = None
+    _herdr_pane_ref = None
+    if sys.platform != "win32":
+        if unix_backend == "herdr":
+            from wrapper_herdr import HerdrPaneRef, HerdrTarget, get_activity_checker, run_agent
+            _herdr_pane_ref = HerdrPaneRef()
+            _screen_target_fn = _herdr_pane_ref.get_watchdog_target
+        else:
+            from wrapper_unix import PaneRef, TmuxTarget, get_activity_checker, run_agent
+            _tmux_pane_ref = PaneRef()
+            _screen_target_fn = _tmux_pane_ref.get_pane_id
 
     def _heartbeat():
         while True:
             current_name, _ = get_identity()
             current_token = get_token()
             url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
-            pane_id = _current_tmux_pane()
-            if pane_id:
-                hb_data = json.dumps({"tmux_pane": pane_id}).encode()
+            screen_target = _screen_target_fn()
+            if screen_target:
+                hb_data = json.dumps({"screen_target": screen_target, "tmux_pane": screen_target}).encode()
                 hb_headers = _auth_headers(current_token, include_json=True)
             else:
                 hb_data = b""
@@ -990,9 +1143,10 @@ def main():
                     current_token = get_token()
                     url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
                     payload = {"active": active}
-                    pane_id = _current_tmux_pane()
-                    if pane_id:
-                        payload["tmux_pane"] = pane_id
+                    screen_target = _screen_target_fn()
+                    if screen_target:
+                        payload["screen_target"] = screen_target
+                        payload["tmux_pane"] = screen_target
                     body = json.dumps(payload).encode()
                     req = urllib.request.Request(
                         url,
@@ -1015,6 +1169,28 @@ def main():
         from wrapper_windows import get_activity_checker, run_agent
 
         _set_activity_checker(get_activity_checker(_agent_pid, agent_name=assigned_name, trigger_flag=_trigger_flag))
+    elif unix_backend == "herdr":
+        herdr_session, herdr_workspace, herdr_tab, herdr_pane = _resolve_herdr_target(
+            config,
+            agent_cfg,
+            cli_session=args.herdr_session,
+            cli_workspace=args.herdr_workspace,
+            cli_tab=args.herdr_tab,
+            cli_pane=args.herdr_pane,
+            environ=os.environ,
+        )
+        unix_herdr_target = HerdrTarget(
+            session=herdr_session,
+            workspace=herdr_workspace,
+            tab=herdr_tab,
+            pane=herdr_pane,
+        )
+        _set_activity_checker(get_activity_checker(
+            _herdr_pane_ref,
+            trigger_flag=_trigger_flag,
+            session=herdr_session,
+            provider=_provider_from_command(command),
+        ))
     else:
         tmux_session, tmux_window, tmux_pane = _resolve_tmux_target(
             config,
@@ -1052,10 +1228,20 @@ def main():
     if sys.platform == "win32":
         run_kwargs["enter_backend"] = agent_cfg.get("enter_backend", "console_input")
     if sys.platform != "win32":
-        run_kwargs["session_name"] = tmux_session
-        run_kwargs["tmux_target"] = unix_tmux_target
-        run_kwargs["window_name"] = assigned_name
-        run_kwargs["pane_ref"] = _tmux_pane_ref
+        if unix_backend == "herdr":
+            run_kwargs["session_name"] = herdr_session
+            run_kwargs["herdr_target"] = unix_herdr_target
+            run_kwargs["workspace_label"] = herdr_workspace or _build_tmux_session_name(
+                os.environ.get("AGENTCHATTR_REPO_SLUG", "")
+            )
+            run_kwargs["tab_label"] = assigned_name
+            run_kwargs["pane_ref"] = _herdr_pane_ref
+            run_kwargs["attach_existing"] = args.attach_existing
+        else:
+            run_kwargs["session_name"] = tmux_session
+            run_kwargs["tmux_target"] = unix_tmux_target
+            run_kwargs["window_name"] = assigned_name
+            run_kwargs["pane_ref"] = _tmux_pane_ref
         if args.no_attach:
             run_kwargs["attach"] = False
 

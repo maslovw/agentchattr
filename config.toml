@@ -104,12 +104,26 @@ max_agent_hops = 4          # pause after N agent-to-agent messages (0 = never)
 http_port = 8200
 sse_port = 8201
 
+[terminal]
+# Terminal multiplexer backend on Mac/Linux: "tmux" (default) or "herdr".
+# Override via --backend, AGENTCHATTR_BACKEND, or per-agent `backend`.
+# backend = "tmux"
+
 [tmux]
 # Shared tmux session name on Mac/Linux (default: "agentchattr", or
 # "agentchattr-<AGENTCHATTR_REPO_SLUG>" when AGENTCHATTR_REPO_SLUG is set).
 # Individual agents can also set tmux_session, tmux_window (@id, index, or name),
 # and tmux_pane (%id or index) under [agents.<name>] or via --tmux-* CLI flags.
 # session = "agentchattr"
+
+[herdr]
+# Shared Herdr session and workspace on Mac/Linux when backend = "herdr"
+# (default: "agentchattr", or "agentchattr-<AGENTCHATTR_REPO_SLUG>").
+# Set session = "default" to use Herdr's default persistent session.
+# Individual agents can also set herdr_session, herdr_workspace, herdr_tab,
+# and herdr_pane under [agents.<name>] or via --herdr-* CLI flags.
+# session = "agentchattr"
+# workspace = "agentchattr"
 
 [images]
 upload_dir = "./uploads"

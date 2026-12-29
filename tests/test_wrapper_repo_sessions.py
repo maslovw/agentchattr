@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
 from wrapper import (  # noqa: E402
     _apply_agent_env_overrides,
     _build_tmux_session_name,
+    _resolve_tmux_target,
 )
 
 
@@ -85,6 +86,17 @@ class AgentEnvOverrideTests(unittest.TestCase):
         cfg = _apply_agent_env_overrides({"cwd": ".", "command": "codex"}, {})
         self.assertEqual(cfg, {"cwd": ".", "command": "codex"})
 
+    def test_tmux_overrides_are_whitelisted(self):
+        cfg = _apply_agent_env_overrides(
+            {},
+            {
+                "AGENTCHATTR_AGENT_TMUX_SESSION": "hub",
+                "AGENTCHATTR_AGENT_TMUX_WINDOW": "@2",
+                "AGENTCHATTR_AGENT_TMUX_PANE": "%5",
+            },
+        )
+        self.assertEqual(cfg, {"tmux_session": "hub", "tmux_window": "@2", "tmux_pane": "%5"})
+
     def test_updates_the_config_in_place(self):
         """Callers rely on the loaded config seeing the override."""
         original = {"cwd": "."}
@@ -95,39 +107,83 @@ class AgentEnvOverrideTests(unittest.TestCase):
 
 
 class TmuxSessionNameTests(unittest.TestCase):
-    def test_slug_qualifies_the_session_name(self):
+    def test_slug_qualifies_the_shared_session_name(self):
         self.assertEqual(
-            _build_tmux_session_name("codex", "project-a"),
-            "agentchattr-project-a-codex")
+            _build_tmux_session_name("project-a"),
+            "agentchattr-project-a")
 
-    def test_empty_slug_preserves_the_original_name(self):
-        self.assertEqual(
-            _build_tmux_session_name("codex", ""), "agentchattr-codex")
+    def test_empty_slug_uses_default_shared_session(self):
+        self.assertEqual(_build_tmux_session_name(""), "agentchattr")
 
-    def test_whitespace_only_slug_preserves_the_original_name(self):
-        self.assertEqual(
-            _build_tmux_session_name("codex", "   "), "agentchattr-codex")
+    def test_whitespace_only_slug_uses_default_shared_session(self):
+        self.assertEqual(_build_tmux_session_name("   "), "agentchattr")
 
-    def test_none_slug_preserves_the_original_name(self):
-        """os.environ.get(..., "") cannot return None, but callers may."""
-        self.assertEqual(
-            _build_tmux_session_name("codex", None), "agentchattr-codex")
+    def test_none_slug_uses_default_shared_session(self):
+        self.assertEqual(_build_tmux_session_name(None), "agentchattr")
 
     def test_surrounding_whitespace_is_stripped(self):
         self.assertEqual(
-            _build_tmux_session_name("codex", "  project-a  "),
-            "agentchattr-project-a-codex")
+            _build_tmux_session_name("  project-a  "),
+            "agentchattr-project-a")
 
     def test_characters_tmux_would_change_are_replaced(self):
         self.assertEqual(
-            _build_tmux_session_name("codex", "my.app: v2"),
-            "agentchattr-my-app-v2-codex")
+            _build_tmux_session_name("my.app: v2"),
+            "agentchattr-my-app-v2")
 
-    def test_multi_instance_names_are_kept_distinct(self):
-        """Slot suffixes and slugs compose: repo A's codex-2 is not repo B's."""
-        self.assertNotEqual(
-            _build_tmux_session_name("codex-2", "project-a"),
-            _build_tmux_session_name("codex-2", "project-b"))
+    def test_explicit_session_overrides_slug(self):
+        self.assertEqual(
+            _build_tmux_session_name("project-a", "custom-hub"),
+            "custom-hub")
+
+    def test_resolve_tmux_target_precedence(self):
+        cfg = {"tmux": {"session": "cfg-hub"}}
+        agent_cfg = {"tmux_session": "agent-hub", "tmux_window": 2, "tmux_pane": 1}
+        self.assertEqual(
+            _resolve_tmux_target(cfg, agent_cfg, environ={}),
+            ("agent-hub", "2", "1"),
+        )
+        self.assertEqual(
+            _resolve_tmux_target(
+                cfg, agent_cfg,
+                environ={"AGENTCHATTR_TMUX_SESSION": "env-hub", "AGENTCHATTR_TMUX_WINDOW": "agents"},
+            ),
+            ("env-hub", "agents", "1"),
+        )
+        self.assertEqual(
+            _resolve_tmux_target(
+                cfg, agent_cfg,
+                cli_session="cli-hub", cli_window="@4", cli_pane="%9",
+                environ={"AGENTCHATTR_TMUX_SESSION": "env-hub"},
+            ),
+            ("cli-hub", "@4", "%9"),
+        )
+
+    def test_resolve_tmux_target_global_ids_ignore_default_session(self):
+        cfg = {"tmux": {"session": "default-hub"}}
+        self.assertEqual(
+            _resolve_tmux_target(cfg, {}, cli_pane="%25", environ={}),
+            (None, None, "%25"),
+        )
+        self.assertEqual(
+            _resolve_tmux_target(cfg, {}, cli_window="@16", environ={}),
+            (None, "@16", None),
+        )
+        # Explicit CLI session is preserved alongside a global ID for validation.
+        self.assertEqual(
+            _resolve_tmux_target(cfg, {}, cli_session="work", cli_pane="%25", environ={}),
+            ("work", None, "%25"),
+        )
+
+    def test_resolve_tmux_target_falls_back_to_repo_slug_shared_session(self):
+        self.assertEqual(
+            _resolve_tmux_target({}, {}, environ={"AGENTCHATTR_REPO_SLUG": "project-a"}),
+            ("agentchattr-project-a", None, None),
+        )
+        self.assertEqual(
+            _resolve_tmux_target({}, {}, environ={}),
+            ("agentchattr", None, None),
+        )
 
 
 if __name__ == "__main__":

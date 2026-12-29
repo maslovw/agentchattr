@@ -2625,8 +2625,9 @@ async def heartbeat(agent_name: str, request: Request):
     current_name = auth_inst["name"] if auth_inst else agent_name
     with mcp_bridge._presence_lock:
         mcp_bridge._presence[current_name] = __import__("time").time()
-    # Optional activity report from wrapper's terminal monitor
+    # Optional activity and tmux pane target report from wrapper's terminal monitor
     _activity_changed = False
+    _reported_tmux_pane = ""
     try:
         body = await request.json()
         if "active" in body:
@@ -2634,6 +2635,9 @@ async def heartbeat(agent_name: str, request: Request):
             was_active = mcp_bridge._activity.get(current_name, False)
             mcp_bridge.set_active(current_name, active_val)
             _activity_changed = was_active != active_val
+        raw_pane = body.get("tmux_pane")
+        if isinstance(raw_pane, str) and raw_pane.strip():
+            _reported_tmux_pane = raw_pane.strip()
     except Exception:
         pass  # No body = plain heartbeat
     # Immediately broadcast on activity state change (don't wait for background checker)
@@ -2662,6 +2666,8 @@ async def heartbeat(agent_name: str, request: Request):
                 now = __import__("time").time()
                 with mcp_bridge._presence_lock:
                     mcp_bridge._presence[canonical] = now
+    if _reported_tmux_pane and agents is not None:
+        agents.watchdog.set_target(resp["name"], _reported_tmux_pane)
     return resp
 
 

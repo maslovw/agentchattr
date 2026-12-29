@@ -23,6 +23,7 @@ ENV_VARS = [
     "AGENTCHATTR_MCP_HTTP_PORT",
     "AGENTCHATTR_MCP_SSE_PORT",
     "AGENTCHATTR_UPLOAD_DIR",
+    "AGENTCHATTR_TMUX_SESSION",
 ]
 
 
@@ -86,6 +87,11 @@ class ConfigOverrideTests(unittest.TestCase):
         os.environ["AGENTCHATTR_PORT"] = "not-a-number"
         config = config_loader.load_config(ROOT)
         self.assertEqual(config["server"]["port"], 8300)
+
+    def test_tmux_session_env_var_stays_plain_string(self):
+        os.environ["AGENTCHATTR_TMUX_SESSION"] = "swarm-hub"
+        config = config_loader.load_config(ROOT)
+        self.assertEqual(config["tmux"]["session"], "swarm-hub")
 
     def test_all_overrides_applied_together(self):
         abs_data = str(Path("/tmp/proj-a/.agentchattr").resolve())
@@ -183,6 +189,11 @@ class CliOverrideExtractionTests(unittest.TestCase):
         config_loader.apply_cli_overrides(argv)
         self.assertEqual(os.environ["AGENTCHATTR_PORT"], "8310")
         self.assertNotIn("AGENTCHATTR_DATA_DIR", os.environ)
+
+    def test_tmux_session_cli_flag_extracted(self):
+        argv = ["wrapper.py", "claude", "--tmux-session", "swarm-hub", "--", "--tmux-session", "ignored"]
+        config_loader.apply_cli_overrides(argv)
+        self.assertEqual(os.environ["AGENTCHATTR_TMUX_SESSION"], "swarm-hub")
 
     def test_pass_through_alone_ignores_everything(self):
         # If agentchattr flags appear ONLY after `--`, none are applied.

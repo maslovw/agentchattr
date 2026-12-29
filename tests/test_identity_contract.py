@@ -351,16 +351,26 @@ class WrapperLaunchTests(unittest.TestCase):
 
 
 class WrapperUnixLifecycleTests(unittest.TestCase):
-    def test_detach_keeps_wrapper_alive_until_tmux_session_ends(self):
+    def test_detach_keeps_wrapper_alive_until_agent_pane_ends(self):
         commands = []
         sleep_calls = []
-        has_session_states = iter([0, 0, 1])
+        pane_line = b"$0\tagentchattr\t@0\t1\tclaude\t%7\t1\t0\n"
+        # list-panes calls:
+        # 1. initial snapshot in _launch_in_tmux (empty -> creates session)
+        # 2. post-attach _pane_alive check (alive -> enters detach wait)
+        # 3. detach loop check 1 (alive -> sleeps 1s)
+        # 4. detach loop check 2 (gone -> exits)
+        list_panes_outputs = iter([b"", pane_line, pane_line, b""])
 
         def fake_run(args, **kwargs):
             commands.append(args)
+            if args[:2] == ["tmux", "list-panes"]:
+                return SimpleNamespace(returncode=0, stdout=next(list_panes_outputs), stderr=b"")
             if args[:2] == ["tmux", "has-session"]:
-                return SimpleNamespace(returncode=next(has_session_states))
-            return SimpleNamespace(returncode=0, stdout=b"")
+                return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+            if args[:2] == ["tmux", "new-session"]:
+                return SimpleNamespace(returncode=0, stdout=pane_line, stderr=b"")
+            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
         with (
             mock.patch.object(wrapper_unix, "_check_tmux"),
@@ -380,14 +390,46 @@ class WrapperUnixLifecycleTests(unittest.TestCase):
                 agent="claude",
                 no_restart=False,
                 start_watcher=lambda inject_fn: None,
-                session_name="agentchattr-claude-1",
+                session_name="agentchattr",
             )
 
-        has_session_checks = [
-            args for args in commands if args[:2] == ["tmux", "has-session"]
-        ]
-        self.assertEqual(len(has_session_checks), 3)
         self.assertEqual(sleep_calls, [1])
+        self.assertTrue(any(args[:2] == ["tmux", "attach-session"] for args in commands))
+        self.assertFalse(any(args[:2] == ["tmux", "kill-session"] for args in commands))
+
+    def test_inside_tmux_or_no_attach_skips_attach_and_ctrl_c_kills_only_pane(self):
+        commands = []
+        pane_line = b"$0\tagentchattr\t@1\t2\tcodex\t%9\t1\t0\n"
+        list_panes_outputs = iter([b"$0\tagentchattr\t@0\t1\tclaude\t%7\t1\t0\n", pane_line])
+
+        def fake_run(args, **kwargs):
+            commands.append(args)
+            if args[:2] == ["tmux", "list-panes"]:
+                return SimpleNamespace(returncode=0, stdout=next(list_panes_outputs), stderr=b"")
+            if args[:2] == ["tmux", "new-window"]:
+                return SimpleNamespace(returncode=0, stdout=pane_line, stderr=b"")
+            return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+        with (
+            mock.patch.object(wrapper_unix, "_check_tmux"),
+            mock.patch.object(wrapper_unix.subprocess, "run", side_effect=fake_run),
+            mock.patch.object(wrapper_unix.time, "sleep", side_effect=KeyboardInterrupt),
+        ):
+            wrapper_unix.run_agent(
+                command="codex",
+                extra_args=[],
+                cwd=".",
+                env={"TMUX": "/tmp/tmux-1000/default,123,0"},
+                queue_file=Path("queue.jsonl"),
+                agent="codex",
+                no_restart=False,
+                start_watcher=lambda inject_fn: None,
+                session_name="agentchattr",
+            )
+
+        self.assertFalse(any(args[:2] == ["tmux", "attach-session"] for args in commands))
+        self.assertIn(["tmux", "kill-pane", "-t", "%9"], commands)
+        self.assertFalse(any(args[:2] == ["tmux", "kill-session"] for args in commands))
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows-only wrapper compatibility test")

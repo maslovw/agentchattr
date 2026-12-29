@@ -153,6 +153,27 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual([w["channel"] for w in self.dog.forget("pi")], ["misc"])
         self.assertIsNone(self.dog.state("pi"))
 
+    def test_exact_pane_target_used_and_preserved_across_rename(self):
+        seen_targets = []
+        dog = Watchdog(self.dir, slug="proj",
+                       screen=lambda targets: (seen_targets.append(list(targets)), PROMPT)[1],
+                       clock=lambda: self.now)
+        dog.set_target("agy", "%42")
+        dog.rename("agy", "pi")
+        dog.woke("pi")
+        for _ in range(30):
+            self.now += 3
+            dog.check({"pi": {"active": False, "remote": False, "base": "pi", "slot": 1}})
+        self.assertTrue(seen_targets)
+        self.assertTrue(all(t == ["%42"] for t in seen_targets), seen_targets)
+        dog.forget("pi")
+        seen_targets.clear()
+        dog.woke("pi")
+        for _ in range(30):
+            self.now += 3
+            dog.check({"pi": {"active": False, "remote": False, "base": "pi", "slot": 1}})
+        self.assertTrue(all(t == ["agentchattr-proj-pi"] for t in seen_targets), seen_targets)
+
 
 class LookBackTests(unittest.TestCase):
     """After a server restart the wake-ups in memory are gone; the saved read positions are not."""

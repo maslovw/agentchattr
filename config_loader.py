@@ -12,6 +12,7 @@ isolated instances per project without editing the repo's config file.
   AGENTCHATTR_MCP_HTTP_PORT   → mcp.http_port         (int)
   AGENTCHATTR_MCP_SSE_PORT    → mcp.sse_port          (int)
   AGENTCHATTR_UPLOAD_DIR      → images.upload_dir
+  AGENTCHATTR_TMUX_SESSION    → tmux.session          (str)
 
 Relative paths in env var overrides resolve against the current working
 directory (where the user invoked the command from), not agentchattr's
@@ -26,13 +27,14 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 
 
-# Mapping: env var name → (config section, key, is_int)
+# Mapping: env var name → (config section, key, kind: "path" | "int" | "str")
 _ENV_OVERRIDES = [
-    ("AGENTCHATTR_DATA_DIR",      "server", "data_dir",   False),
-    ("AGENTCHATTR_PORT",          "server", "port",       True),
-    ("AGENTCHATTR_MCP_HTTP_PORT", "mcp",    "http_port",  True),
-    ("AGENTCHATTR_MCP_SSE_PORT",  "mcp",    "sse_port",   True),
-    ("AGENTCHATTR_UPLOAD_DIR",    "images", "upload_dir", False),
+    ("AGENTCHATTR_DATA_DIR",      "server", "data_dir",   "path"),
+    ("AGENTCHATTR_PORT",          "server", "port",       "int"),
+    ("AGENTCHATTR_MCP_HTTP_PORT", "mcp",    "http_port",  "int"),
+    ("AGENTCHATTR_MCP_SSE_PORT",  "mcp",    "sse_port",   "int"),
+    ("AGENTCHATTR_UPLOAD_DIR",    "images", "upload_dir", "path"),
+    ("AGENTCHATTR_TMUX_SESSION",  "tmux",   "session",    "str"),
 ]
 
 # Mapping: CLI flag → env var (for apply_cli_overrides)
@@ -42,6 +44,7 @@ CLI_OVERRIDE_FLAGS = [
     ("--mcp-http-port", "AGENTCHATTR_MCP_HTTP_PORT"),
     ("--mcp-sse-port",  "AGENTCHATTR_MCP_SSE_PORT"),
     ("--upload-dir",    "AGENTCHATTR_UPLOAD_DIR"),
+    ("--tmux-session",  "AGENTCHATTR_TMUX_SESSION"),
 ]
 
 
@@ -80,15 +83,19 @@ def apply_cli_overrides(argv: list[str] | None = None) -> None:
 
 def _apply_env_overrides(config: dict) -> None:
     """Apply AGENTCHATTR_* env vars to the config dict in-place."""
-    for env_var, section, key, is_int in _ENV_OVERRIDES:
+    for env_var, section, key, kind in _ENV_OVERRIDES:
         raw = os.environ.get(env_var)
         if raw is None or raw == "":
             continue
-        if is_int:
+        if kind == "int":
             try:
                 value = int(raw)
             except ValueError:
                 print(f"  Warning: {env_var}={raw!r} is not a valid integer, ignoring")
+                continue
+        elif kind == "str":
+            value = raw.strip()
+            if not value:
                 continue
         else:
             # Path values: resolve relative paths against current working dir,
@@ -126,6 +133,11 @@ def load_config(root: Path | None = None) -> dict:
         local_server = local.get("server", {})
         if isinstance(local_server, dict):
             config.setdefault("server", {}).update(local_server)
+
+        # Merge [tmux] overrides (e.g. shared tmux session name)
+        local_tmux = local.get("tmux", {})
+        if isinstance(local_tmux, dict):
+            config.setdefault("tmux", {}).update(local_tmux)
 
         # Merge [agents] section — local agents are added ONLY if they don't already exist.
         # This protects the "holy trinity" (claude, codex, gemini) from being overridden.

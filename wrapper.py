@@ -207,7 +207,7 @@ def _resolve_mcp_inject(agent: str, agent_cfg: dict) -> dict:
 
 
 _AGENT_OVERRIDE_PREFIX = "AGENTCHATTR_AGENT_"
-_AGENT_OVERRIDE_ALLOWED = {"cwd", "mcp_settings_path"}
+_AGENT_OVERRIDE_ALLOWED = {"cwd", "mcp_settings_path", "tmux_session", "tmux_window", "tmux_pane"}
 
 
 def _apply_agent_env_overrides(agent_cfg: dict, environ) -> dict:
@@ -227,20 +227,77 @@ def _apply_agent_env_overrides(agent_cfg: dict, environ) -> dict:
     return agent_cfg
 
 
-def _build_tmux_session_name(assigned_name: str, repo_slug: str) -> str:
-    """tmux session name, repo-qualified when a repo slug is supplied.
+def _clean_tmux_value(value) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
 
-    Each repo's server issues its own slot counter starting at 1, so the first
-    wrapper for an agent in ANY repo asks for `agentchattr-<agent>`. Since
-    wrapper_unix kills a pre-existing session of that name before creating its
-    own, two repos evict each other. An opt-in slug keeps them distinct; unset,
-    empty or whitespace-only leaves the name exactly as it was.
+
+def _build_tmux_session_name(repo_slug: str = "", explicit_session: str | None = None) -> str:
+    """Shared tmux session name for all agents in an agentchattr instance.
+
+    All agents for one project share a single tmux session (each agent gets its
+    own window by default, or an explicitly targeted window/pane). When
+    `explicit_session` is set it is used verbatim; otherwise `AGENTCHATTR_REPO_SLUG`
+    qualifies the default session name as `agentchattr-<slug>` so separate repos
+    stay isolated, falling back to `agentchattr`.
     """
+    explicit = _clean_tmux_value(explicit_session)
+    if explicit:
+        return explicit
     # tmux changes "." and ":" in session names, so we would never find ours again.
     slug = re.sub(r"[^\w-]+", "-", (repo_slug or "").strip())
     if slug:
-        return f"agentchattr-{slug}-{assigned_name}"
-    return f"agentchattr-{assigned_name}"
+        return f"agentchattr-{slug}"
+    return "agentchattr"
+
+
+def _resolve_tmux_target(
+    config: dict,
+    agent_cfg: dict,
+    *,
+    cli_session: str | None = None,
+    cli_window: str | None = None,
+    cli_pane: str | None = None,
+    environ=None,
+) -> tuple[str | None, str | None, str | None]:
+    """Resolve (session, window, pane) from CLI flags, env vars, and config.
+
+    Precedence: CLI flag > AGENTCHATTR_TMUX_* env > per-agent config > [tmux].session
+    > default shared session (`agentchattr` or `agentchattr-<slug>`).
+
+    When targeting a globally unique tmux ID (`%N` pane or `@N` window) without an
+    explicit session override, `session` is left None so tmux resolves its owning
+    session automatically.
+    """
+    env_map = os.environ if environ is None else environ
+    window = (
+        _clean_tmux_value(cli_window)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_TMUX_WINDOW"))
+        or _clean_tmux_value(agent_cfg.get("tmux_window"))
+    )
+    pane = (
+        _clean_tmux_value(cli_pane)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_TMUX_PANE"))
+        or _clean_tmux_value(agent_cfg.get("tmux_pane"))
+    )
+    explicit_session = (
+        _clean_tmux_value(cli_session)
+        or _clean_tmux_value(env_map.get("AGENTCHATTR_TMUX_SESSION"))
+        or _clean_tmux_value(agent_cfg.get("tmux_session"))
+    )
+    default_cfg_session = _clean_tmux_value(config.get("tmux", {}).get("session"))
+
+    if (pane and pane.startswith("%")) or (window and window.startswith("@")):
+        session = explicit_session
+    else:
+        session = (
+            explicit_session
+            or default_cfg_session
+            or _build_tmux_session_name(env_map.get("AGENTCHATTR_REPO_SLUG", ""))
+        )
+    return session, window, pane
 
 
 def _get_server_url(mcp_cfg: dict, transport: str) -> str:
@@ -651,6 +708,11 @@ def main():
     parser.add_argument("--mcp-http-port", default=None, help="Override mcp.http_port (int)")
     parser.add_argument("--mcp-sse-port",  default=None, help="Override mcp.sse_port (int)")
     parser.add_argument("--upload-dir",    default=None, help="Override images.upload_dir (path)")
+    parser.add_argument("--tmux-session",  default=None, help="Shared tmux session name (or $id)")
+    parser.add_argument("--tmux-window",   default=None, help="Target tmux window (@id, index, or name)")
+    parser.add_argument("--tmux-pane",     default=None, help="Target tmux pane (%%id or index)")
+    parser.add_argument("--no-attach", "--detach", dest="no_attach", action="store_true",
+                        help="Stay detached (do not call tmux attach-session; automatic inside tmux)")
     args, extra = parser.parse_known_args()
 
     agent = args.agent
@@ -809,17 +871,32 @@ def main():
     print(f"  @{assigned_name} mentions auto-inject MCP reads")
     print(f"  Starting {command} in {cwd}...\n")
 
+    _tmux_pane_ref = None
+    if sys.platform != "win32":
+        from wrapper_unix import PaneRef, TmuxTarget, get_activity_checker, run_agent
+        _tmux_pane_ref = PaneRef()
+
+    def _current_tmux_pane() -> str | None:
+        return _tmux_pane_ref.pane_id if _tmux_pane_ref is not None else None
+
     def _heartbeat():
         while True:
             current_name, _ = get_identity()
             current_token = get_token()
             url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
+            pane_id = _current_tmux_pane()
+            if pane_id:
+                hb_data = json.dumps({"tmux_pane": pane_id}).encode()
+                hb_headers = _auth_headers(current_token, include_json=True)
+            else:
+                hb_data = b""
+                hb_headers = _auth_headers(current_token)
             try:
                 req = urllib.request.Request(
                     url,
                     method="POST",
-                    data=b"",
-                    headers=_auth_headers(current_token),
+                    data=hb_data,
+                    headers=hb_headers,
                 )
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     resp_data = json.loads(resp.read())
@@ -912,7 +989,11 @@ def main():
                     current_name, _ = get_identity()
                     current_token = get_token()
                     url = f"http://127.0.0.1:{server_port}/api/heartbeat/{current_name}"
-                    body = json.dumps({"active": active}).encode()
+                    payload = {"active": active}
+                    pane_id = _current_tmux_pane()
+                    if pane_id:
+                        payload["tmux_pane"] = pane_id
+                    body = json.dumps(payload).encode()
                     req = urllib.request.Request(
                         url,
                         method="POST",
@@ -935,12 +1016,21 @@ def main():
 
         _set_activity_checker(get_activity_checker(_agent_pid, agent_name=assigned_name, trigger_flag=_trigger_flag))
     else:
-        from wrapper_unix import get_activity_checker, run_agent
-
-        unix_session_name = _build_tmux_session_name(
-            assigned_name, os.environ.get("AGENTCHATTR_REPO_SLUG", ""))
+        tmux_session, tmux_window, tmux_pane = _resolve_tmux_target(
+            config,
+            agent_cfg,
+            cli_session=args.tmux_session,
+            cli_window=args.tmux_window,
+            cli_pane=args.tmux_pane,
+            environ=os.environ,
+        )
+        unix_tmux_target = TmuxTarget(
+            session=tmux_session,
+            window=tmux_window,
+            pane=tmux_pane,
+        )
         _set_activity_checker(get_activity_checker(
-            unix_session_name, trigger_flag=_trigger_flag,
+            _tmux_pane_ref.get_pane_id, trigger_flag=_trigger_flag,
             provider=_provider_from_command(command),
         ))
 
@@ -962,7 +1052,12 @@ def main():
     if sys.platform == "win32":
         run_kwargs["enter_backend"] = agent_cfg.get("enter_backend", "console_input")
     if sys.platform != "win32":
-        run_kwargs["session_name"] = unix_session_name
+        run_kwargs["session_name"] = tmux_session
+        run_kwargs["tmux_target"] = unix_tmux_target
+        run_kwargs["window_name"] = assigned_name
+        run_kwargs["pane_ref"] = _tmux_pane_ref
+        if args.no_attach:
+            run_kwargs["attach"] = False
 
     try:
         run_agent(**run_kwargs)

@@ -247,7 +247,7 @@ brew install tmux    # macOS
 
 Open a terminal in the `macos-linux` folder (right-click → "Open Terminal Here", or `cd` into it) and run a launcher - e.g. `sh start_claude.sh`, `sh start_codex.sh`, `sh start_gemini.sh`, etc.
 
-On first launch, the script auto-creates a virtual environment, installs Python dependencies, and configures MCP. Each agent launcher auto-starts the server in a separate terminal window if one isn't already running. The agent opens inside a **tmux** session. Detach with `Ctrl+B, D` - the agent keeps running in the background. Reattach with `tmux attach -t agentchattr-claude`.
+On first launch, the script auto-creates a virtual environment, installs Python dependencies, and configures MCP. Each agent launcher auto-starts the server in a separate terminal window if one isn't already running. Agents share one **tmux** session (`agentchattr` by default, one window per agent) and each prompt is injected strictly to that agent's exact pane ID. Detach with `Ctrl+B, D` - agents keep running in the background. Reattach with `tmux attach -t agentchattr`.
 
 <details>
 <summary>All agent launchers (click to expand)</summary>
@@ -710,19 +710,34 @@ python wrapper.py claude \
 - `AGENTCHATTR_MCP_HTTP_PORT` - overrides `mcp.http_port`
 - `AGENTCHATTR_MCP_SSE_PORT` - overrides `mcp.sse_port`
 - `AGENTCHATTR_UPLOAD_DIR` - overrides `images.upload_dir`
+- `AGENTCHATTR_TMUX_SESSION` - overrides `tmux.session` (shared tmux session name on Mac/Linux)
+- `AGENTCHATTR_TMUX_WINDOW` - target tmux window (`@id`, index, or name) for a wrapper
+- `AGENTCHATTR_TMUX_PANE` - target tmux pane (`%id` or index) for a wrapper
 - `AGENTCHATTR_LOG_LEVEL` - how much the server console shows (default `warning`; use `info` to see every request)
 
 Relative paths resolve against the shell's current directory (not agentchattr's install location), so `./.agentchattr` ends up inside your project folder.
 
-**Running the same agent in two projects at once (single-machine mode).** Each project's server numbers its own slots from 1, so the first `codex` wrapper in *any* project asks tmux for `agentchattr-codex` - and starting the second one kills the first. Two more opt-in env vars keep them apart:
+**Shared tmux session & exact pane addressing (Mac/Linux single-machine mode).** All local agents for an instance share one tmux session (`agentchattr`, or `agentchattr-<slug>` when `AGENTCHATTR_REPO_SLUG` is set) with one window per agent by default. Each wrapper records its agent's exact immutable tmux pane ID (`%N`) and delivers prompts, activity checks, and watchdog screen reads directly to that pane — never to whichever pane is currently active.
 
-- `AGENTCHATTR_REPO_SLUG` - when set, names the tmux session `agentchattr-<slug>-<agent>` instead of `agentchattr-<agent>`, so each project's wrappers are distinct.
-- `AGENTCHATTR_AGENT_<KEY>` - overrides one field of `[agents.<name>]` for this invocation only (`AGENTCHATTR_AGENT_CWD` and `AGENTCHATTR_AGENT_MCP_SETTINGS_PATH` only).
+You can target a specific session, window, and/or pane via CLI flags, env vars, or `config.toml` (`[tmux].session` or per-agent `tmux_session`, `tmux_window`, `tmux_pane`):
+
+- `--tmux-session <name|$id>` — shared tmux session name (or `$id`)
+- `--tmux-window <@id|index|name>` — window to place the agent in (creates if missing; splits a new pane if it already exists and no pane is specified)
+- `--tmux-pane <%id|index>` — exact pane to run in (`respawn-pane -k` into an existing pane, or splits a new one if an index is missing)
+- `--no-attach` / `--detach` — do not call `tmux attach-session` (also automatic when already inside `$TMUX`)
+- `AGENTCHATTR_REPO_SLUG` — when set without an explicit tmux session, names the shared session `agentchattr-<slug>` so separate projects stay isolated
+- `AGENTCHATTR_AGENT_<KEY>` — overrides one field of `[agents.<name>]` for this invocation only (`CWD`, `MCP_SETTINGS_PATH`, `TMUX_SESSION`, `TMUX_WINDOW`, `TMUX_PANE`)
 
 ```bash
+# Default shared session for project-a (one window per agent, detached for scripts):
 AGENTCHATTR_REPO_SLUG=project-a \
 AGENTCHATTR_AGENT_CWD=/repos/project-a \
-python wrapper.py codex --data-dir ./project-a/.agentchattr --port 8310
+python wrapper.py codex --no-attach --data-dir ./project-a/.agentchattr --port 8310
+
+# Host agents as panes in a specific session/window, or target an exact pane ID:
+python wrapper.py claude --tmux-session swarm --tmux-window agents --no-attach
+python wrapper.py codex  --tmux-session swarm --tmux-window agents --no-attach
+python wrapper.py pi     --tmux-pane %25 --no-attach
 ```
 
 Server and wrappers share the same `AGENTCHATTR_*` env vars and the same flag names, so a launcher/profile can run multiple isolated instances by passing matching values to each process. If no flags or env vars are set, `config.toml` is used exactly as before - zero change for existing setups.
@@ -872,7 +887,7 @@ Python package dependencies (`fastapi`, `uvicorn`, `mcp`) are listed in `require
 
 - **LAN mode**: Claude is woken through its channel interface. Codex uses a client-owned local app server: the TUI, session watcher, and `codex queue --resume --remote unix://PATH` share its private socket. Per-client MCP credentials are supplied to that server in memory; existing Codex config files and the shared daemon are left untouched. Codex 0.166 does not forward the MCP `-c` overrides from a remote TUI, so pointing only the TUI at the shared daemon is insufficient. If the private server cannot start, the client exits instead of registering a session that cannot receive mentions. Windows retains console injection as a fallback while waiting for its thread to link.
 - **Windows (single-machine)**: `wrapper_windows.py` injects keystrokes into the agent's console via Win32 `WriteConsoleInput`. The agent runs as a direct subprocess.
-- **Mac/Linux (single-machine)**: `wrapper_unix.py` runs the agent inside a `tmux` session and delivers each prompt as a single bracketed paste (`tmux paste-buffer -p`), so a CLI that supports bracketed paste reassembles a long prompt even when the pty splits it across reads. Detach with `Ctrl+B, D` to leave the agent running in the background; reattach with `tmux attach -t agentchattr-claude`.
+- **Mac/Linux (single-machine)**: `wrapper_unix.py` hosts agents in one shared `tmux` session (one window per agent by default, or an explicit `--tmux-session`/`--tmux-window`/`--tmux-pane` target) and delivers each prompt to the agent's exact pane ID as a single bracketed paste (`tmux paste-buffer -p -t %N`), so a CLI that supports bracketed paste reassembles a long prompt even when the pty splits it across reads and prompts never leak into the active pane. Detach with `Ctrl+B, D` to leave agents running in the background; reattach with `tmux attach -t agentchattr`.
 
 The chat server and web UI are fully cross-platform (Python and a browser).
 

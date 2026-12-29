@@ -92,10 +92,15 @@ def read_screen(screen: str, now: float | None = None) -> tuple[str, str]:
 
 
 def tmux_screen(names: list[str]) -> str | None:
-    """The visible text of the first of these tmux sessions that exists."""
+    """The visible text of the first of these tmux targets that exists.
+
+    A target starting with '%' is an exact tmux pane ID (captured directly);
+    any other string is a legacy tmux session name.
+    """
     for name in names:
+        target = name if name.startswith("%") else f"={name}:"
         try:
-            r = subprocess.run(["tmux", "capture-pane", "-p", "-t", f"={name}:"],
+            r = subprocess.run(["tmux", "capture-pane", "-p", "-t", target],
                                capture_output=True, timeout=2)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -118,7 +123,21 @@ class Watchdog:
         self._moved: dict[str, deque] = {}
         self._since: dict[str, float] = {}     # first look at each agent
         self._state: dict[str, dict] = {}
+        self._targets: dict[str, str] = {}     # agent name -> exact tmux pane ID (e.g. "%25")
         self._posted: dict[tuple[str, str], tuple] = {}  # -> (when, oldest unread message)
+
+    def set_target(self, name: str, target: str | None):
+        """Record the exact tmux pane ID reported by a local wrapper."""
+        cleaned = (target or "").strip()
+        with self._lock:
+            if cleaned:
+                self._targets[name] = cleaned
+            else:
+                self._targets.pop(name, None)
+
+    def _get_target(self, name: str) -> str:
+        with self._lock:
+            return self._targets.get(name, "")
 
     # --- what happens in the chat ---
 
@@ -139,14 +158,14 @@ class Watchdog:
 
     def rename(self, old: str, new: str):
         with self._lock:
-            for d in (self._unread, self._moved, self._since, self._state):
+            for d in (self._unread, self._moved, self._since, self._state, self._targets):
                 if old in d:
                     d[new] = d.pop(old)
 
     def forget(self, name: str) -> list[dict]:
         """Drop an agent that is gone; returns the wake-ups it never read."""
         with self._lock:
-            for d in (self._moved, self._since, self._state):
+            for d in (self._moved, self._since, self._state, self._targets):
                 d.pop(name, None)
             return self._unread.pop(name, [])
 
@@ -223,7 +242,9 @@ class Watchdog:
             return result("waiting", "unread") if age >= UNREAD_BUSY else None
         reason, resets = "", ""
         if not info.get("remote"):
-            screen = self._screen(self._sessions(name, info.get("base") or name, info.get("slot", 1)))
+            exact_target = info.get("tmux_target") or self._get_target(name)
+            targets = [exact_target] if exact_target else self._sessions(name, info.get("base") or name, info.get("slot", 1))
+            screen = self._screen(targets)
             if screen:
                 reason, resets = read_screen(screen, now)
         if reason and reason != "typed":

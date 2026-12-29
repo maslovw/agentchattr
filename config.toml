@@ -104,6 +104,13 @@ max_agent_hops = 4          # pause after N agent-to-agent messages (0 = never)
 http_port = 8200
 sse_port = 8201
 
+[tmux]
+# Shared tmux session name on Mac/Linux (default: "agentchattr", or
+# "agentchattr-<AGENTCHATTR_REPO_SLUG>" when AGENTCHATTR_REPO_SLUG is set).
+# Individual agents can also set tmux_session, tmux_window (@id, index, or name),
+# and tmux_pane (%id or index) under [agents.<name>] or via --tmux-* CLI flags.
+# session = "agentchattr"
+
 [images]
 upload_dir = "./uploads"
 max_size_mb = 10
